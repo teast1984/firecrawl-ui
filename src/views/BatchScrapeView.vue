@@ -14,26 +14,13 @@
           required
         ></textarea>
         <small>Each non-empty line is treated as a URL to scrape.</small>
+        <small v-if="importedCount > 0" class="imported-note">
+          {{ importedCount }} {{ importedCount === 1 ? 'URL' : 'URLs' }} imported from Map — choose
+          scrape options, then start.
+        </small>
       </div>
 
-      <div class="form-group">
-        <label for="formats">Output Formats:</label>
-        <select id="formats" v-model="selectedFormats" multiple>
-          <option value="markdown">Markdown</option>
-          <option value="html">HTML</option>
-          <option value="rawHtml">Raw HTML</option>
-          <option value="links">Links</option>
-          <option value="summary">Summary</option>
-          <option value="screenshot">Screenshot (Viewport)</option>
-          <option value="screenshot@fullPage">Screenshot (Full Page)</option>
-        </select>
-        <small>Select one or more formats.</small>
-      </div>
-
-      <label class="checkbox-label">
-        <input type="checkbox" v-model="onlyMainContent" />
-        Only Main Content (exclude headers, footers, etc.)
-      </label>
+      <ScrapeOptionsForm v-model="scrapeOptions" :format-options="BATCH_FORMAT_OPTIONS" />
 
       <button type="submit" class="primary-button" :disabled="loading">
         {{ loading ? 'Submitting…' : 'Start Batch Scrape' }}
@@ -94,14 +81,57 @@
           {{ docTitle(doc) }}
         </li>
       </ul>
-      <button class="download-button" type="button" @click="downloadJson">Download JSON</button>
+      <div class="export-actions">
+        <button class="download-button" type="button" @click="exportJson">Export JSON</button>
+        <button
+          class="download-button"
+          type="button"
+          :disabled="!markdownAvailable"
+          :title="markdownAvailable ? '' : markdownHint"
+          @click="exportMarkdown"
+        >
+          Export Markdown
+        </button>
+        <button
+          class="download-button"
+          type="button"
+          :disabled="!markdownAvailable"
+          :title="markdownAvailable ? '' : markdownHint"
+          @click="exportMarkdownZip"
+        >
+          Export Markdown (zip)
+        </button>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject, onUnmounted } from 'vue';
-import type { CrawlError, FirecrawlBatchScrapingApi } from '@/services/firecrawl';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { useRoute } from 'vue-router';
+import { useApi } from '@/plugins/api';
+import type { CrawlError } from '@/services/firecrawl';
+import { saveAs } from 'file-saver';
+import { describeRequestError } from '@/utils/errors';
+import {
+  buildCompiledMarkdown,
+  buildJsonExport,
+  buildMarkdownZip,
+  exportFileBase,
+  hasMarkdown,
+} from '@/utils/jobExport';
+import { createLatestGuard, type IsCurrent } from '@/utils/latestGuard';
+import { takePendingBatchUrls } from '@/utils/batchHandoff';
+import { isTerminalStatus } from '@/utils/polling';
+import { recordJob, updateJob } from '@/utils/jobHistory';
+import { useJobPoller } from '@/composables/useJobPoller';
+import ScrapeOptionsForm from '@/components/ScrapeOptionsForm.vue';
+import {
+  BATCH_FORMAT_OPTIONS,
+  buildBatchScrapePayload,
+  defaultScrapeOptionsFormValue,
+  type ScrapeOptionsFormValue,
+} from '@/utils/scrapeOptions';
 
 /**
  * BatchScrapeView Component
@@ -113,21 +143,25 @@ import type { CrawlError, FirecrawlBatchScrapingApi } from '@/services/firecrawl
 
 /**
  * Injects the API instance provided by the API plugin.
- * @type {{ batchScraping?: FirecrawlBatchScrapingApi } | undefined}
  */
-const api = inject('api') as { batchScraping?: FirecrawlBatchScrapingApi } | undefined;
-if (!api?.batchScraping) {
-  throw new Error(
-    'Batch scraping API is not available. Ensure the API plugin is correctly configured.',
-  );
-}
+const api = useApi();
 
 /** Raw multiline textarea content holding one URL per line. */
 const urlsInput = ref('');
-/** Selected output formats for the scrape. */
-const selectedFormats = ref<string[]>(['markdown']);
-/** Whether to restrict extraction to the main content of each page. */
-const onlyMainContent = ref(true);
+
+/** Number of URLs imported from the Map view, shown until the user submits. */
+const importedCount = ref(0);
+
+// Pick up URLs selected in the Map view (in-memory handoff, consumed once).
+onMounted(() => {
+  const pending = takePendingBatchUrls();
+  if (pending?.length) {
+    urlsInput.value = pending.join('\n');
+    importedCount.value = pending.length;
+  }
+});
+/** Scrape options applied to every URL: formats, main content, tag filters. */
+const scrapeOptions = ref<ScrapeOptionsFormValue>(defaultScrapeOptionsFormValue());
 
 /** Whether a submission request is currently in flight. */
 const loading = ref(false);
@@ -159,8 +193,10 @@ const batchRobotsBlocked = ref<string[]>([]);
 /** Whether the error report has been fetched at least once for the current job. */
 const errorsLoaded = ref(false);
 
-/** Polling interval handle. */
-let intervalId: ReturnType<typeof setInterval> | null = null;
+/** Status poll loop; stops on its own when the view is destroyed. */
+const poller = useJobPoller();
+// Answers that arrive for a job the user has replaced are dropped.
+const jobGuard = createLatestGuard();
 
 /**
  * True while the job is actively scraping or processing (i.e. not yet in a
@@ -194,39 +230,60 @@ function docTitle(doc: Record<string, unknown>): string {
  * Stop the status polling loop, if any is active.
  */
 function stopPolling(): void {
-  if (intervalId) {
-    clearInterval(intervalId);
-    intervalId = null;
-  }
+  poller.stop();
 }
 
 /**
- * Poll the batch scrape status endpoint until the job completes or fails.
+ * Poll the batch scrape status endpoint until the job settles.
+ *
+ * One request at a time; `completed`, `failed` and `cancelled` all end the
+ * loop. A failed status request leaves the job state `unavailable` rather than
+ * `failed`, since the job itself may still be running server-side.
  *
  * @param id - The batch job identifier.
+ * @param isCurrent - Token of the submit that started this job; once stale,
+ *   late answers are ignored.
  */
-function pollStatus(id: string): void {
-  stopPolling();
-  intervalId = setInterval(async () => {
-    try {
-      const response = await api.batchScraping!.getBatchScrapeStatus(id);
-      const data = response.data;
+function pollStatus(id: string, isCurrent: IsCurrent): void {
+  poller.start({
+    request: async () => (await api.batchScraping.getBatchScrapeStatus(id)).data,
+    isSettled: (data) => isTerminalStatus(data.status),
+    onUpdate: (data) => {
       status.value = data.status;
       completed.value = data.completed;
+      updateJob('batch', id, { status: data.status, resultCount: data.completed });
       total.value = data.total;
       creditsUsed.value = data.creditsUsed;
       progress.value = data.total > 0 ? Math.round((data.completed / data.total) * 100) : 0;
-
-      if (data.status === 'completed' || data.status === 'failed') {
-        results.value = data.data;
-        stopPolling();
+    },
+    onSettled: async (data) => {
+      if (!isCurrent()) {
+        return;
       }
-    } catch (err: unknown) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch batch status.';
-      status.value = 'failed';
-      stopPolling();
-    }
-  }, 3000);
+      if (data.status === 'completed' || data.status === 'failed') {
+        // The results can span many pages; another job may start meanwhile.
+        try {
+          const all = await api.batchScraping.getBatchScrapeResults(id);
+          if (isCurrent()) {
+            results.value = all.data.data;
+          }
+        } catch (err: unknown) {
+          if (isCurrent()) {
+            error.value = describeRequestError(err, 'Failed to fetch batch results.');
+          }
+        }
+      }
+    },
+    onError: (err: unknown) => {
+      if (!isCurrent()) {
+        return;
+      }
+      error.value = `Failed to fetch batch status: ${describeRequestError(err)}`;
+      status.value = 'unavailable';
+    },
+    intervalMs: 3000,
+    jobId: id,
+  });
 }
 
 /**
@@ -235,6 +292,7 @@ function pollStatus(id: string): void {
  * @returns {Promise<void>} Resolves once the job has been submitted.
  */
 async function handleSubmit(): Promise<void> {
+  importedCount.value = 0;
   const urls = urlsInput.value
     .split('\n')
     .map((line) => line.trim())
@@ -244,12 +302,17 @@ async function handleSubmit(): Promise<void> {
     error.value = 'Please enter at least one URL.';
     return;
   }
-  if (selectedFormats.value.length === 0) {
+  if (scrapeOptions.value.formats.length === 0) {
     error.value = 'Please select at least one output format.';
     return;
   }
 
+  // Any answer still pending for the previous job is now stale.
+  const isCurrent = jobGuard.begin();
+  stopPolling();
   loading.value = true;
+  // A cancel still pending for the previous job must not lock this one.
+  cancelling.value = false;
   error.value = '';
   results.value = [];
   jobId.value = null;
@@ -257,20 +320,47 @@ async function handleSubmit(): Promise<void> {
   batchErrors.value = [];
   batchRobotsBlocked.value = [];
   try {
-    const response = await api.batchScraping!.batchScrape({
-      urls,
-      formats: selectedFormats.value,
-      onlyMainContent: onlyMainContent.value,
-    });
+    const response = await api.batchScraping.batchScrape(
+      buildBatchScrapePayload(urls, scrapeOptions.value),
+    );
+    if (!isCurrent()) {
+      return;
+    }
     jobId.value = response.data.id;
     status.value = 'scraping';
-    pollStatus(response.data.id);
+    recordJob({
+      kind: 'batch',
+      id: response.data.id,
+      createdAt: new Date().toISOString(),
+      sourceUrl: urls[0],
+      resultCount: null,
+      status: 'scraping',
+    });
+    pollStatus(response.data.id, isCurrent);
   } catch (err: unknown) {
-    error.value = err instanceof Error ? err.message : 'Failed to start batch scrape.';
+    if (isCurrent()) {
+      error.value = err instanceof Error ? err.message : 'Failed to start batch scrape.';
+    }
   } finally {
-    loading.value = false;
+    if (isCurrent()) {
+      loading.value = false;
+    }
   }
 }
+
+const route = useRoute();
+
+// Reopen a job from the History page (?job=<id>): resume polling it the same
+// way a fresh submit does.
+onMounted(() => {
+  const job = route.query.job;
+  if (typeof job === 'string' && job !== '') {
+    const isCurrent = jobGuard.begin();
+    jobId.value = job;
+    status.value = 'scraping';
+    pollStatus(job, isCurrent);
+  }
+});
 
 /**
  * Cancel the currently running batch scrape job.
@@ -284,16 +374,26 @@ async function cancelJob(): Promise<void> {
   if (!jobId.value) {
     return;
   }
+  const id = jobId.value;
+  const isCurrent = jobGuard.current();
   cancelling.value = true;
   error.value = '';
   try {
-    await api.batchScraping!.cancelBatchScrape(jobId.value);
-    stopPolling();
-    status.value = 'cancelled';
+    await api.batchScraping.cancelBatchScrape(id);
+    // The server cancelled this job whichever job is on screen now.
+    updateJob('batch', id, { status: 'cancelled' });
+    if (isCurrent()) {
+      stopPolling();
+      status.value = 'cancelled';
+    }
   } catch (err: unknown) {
-    error.value = err instanceof Error ? err.message : 'Failed to cancel batch scrape job.';
+    if (isCurrent()) {
+      error.value = err instanceof Error ? err.message : 'Failed to cancel batch scrape job.';
+    }
   } finally {
-    cancelling.value = false;
+    if (isCurrent()) {
+      cancelling.value = false;
+    }
   }
 }
 
@@ -310,36 +410,79 @@ async function loadErrors(): Promise<void> {
   if (!jobId.value) {
     return;
   }
+  const isCurrent = jobGuard.current();
   error.value = '';
   try {
-    const response = await api.batchScraping!.getBatchScrapeErrors(jobId.value);
+    const response = await api.batchScraping.getBatchScrapeErrors(jobId.value);
+    if (!isCurrent()) {
+      return;
+    }
     batchErrors.value = response.data.errors;
     batchRobotsBlocked.value = response.data.robotsBlocked;
     errorsLoaded.value = true;
   } catch (err: unknown) {
-    error.value = err instanceof Error ? err.message : 'Failed to fetch batch scrape errors.';
+    if (isCurrent()) {
+      error.value = err instanceof Error ? err.message : 'Failed to fetch batch scrape errors.';
+    }
   }
 }
 
+const markdownHint = 'No document has Markdown content: request the Markdown format when scraping.';
+const markdownAvailable = computed(() => hasMarkdown(results.value));
+
 /**
- * Download the scraped documents as a JSON file.
+ * Save the batch results through the browser download flow.
+ *
+ * @param build - Produces the file content and its extension suffix.
  */
-function downloadJson(): void {
-  const blob = new Blob([JSON.stringify(results.value, null, 2)], { type: 'application/json' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `batch-scrape-${jobId.value ?? 'results'}.json`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(link.href);
+async function saveExport(build: () => Promise<Blob> | Blob, suffix: string): Promise<void> {
+  try {
+    const base = exportFileBase('batch', jobId.value ?? '');
+    saveAs(await build(), `${base}${suffix}`);
+  } catch (err) {
+    error.value = `Failed to export results: ${describeRequestError(err)}`;
+  }
 }
 
-// Clean up the polling loop when the component is destroyed.
-onUnmounted(stopPolling);
+/** Export the scraped documents as a JSON file. */
+function exportJson(): Promise<void> {
+  return saveExport(
+    () =>
+      new Blob([buildJsonExport('batch', jobId.value ?? '', results.value)], {
+        type: 'application/json',
+      }),
+    '.json',
+  );
+}
+
+/** Export the scraped documents compiled into one Markdown file. */
+function exportMarkdown(): Promise<void> {
+  return saveExport(
+    () =>
+      new Blob([buildCompiledMarkdown(`Batch scrape ${jobId.value ?? ''}`.trim(), results.value)], {
+        type: 'text/markdown',
+      }),
+    '.md',
+  );
+}
+
+/** Export the scraped documents as a zip with one Markdown file per page. */
+function exportMarkdownZip(): Promise<void> {
+  return saveExport(() => buildMarkdownZip(results.value), '-markdown.zip');
+}
+
+// Ignore pending answers once the component is destroyed; the poller stops itself.
+onUnmounted(() => {
+  jobGuard.invalidate();
+});
 </script>
 
 <style scoped>
+.imported-note {
+  color: var(--brand-strong);
+  font-weight: 600;
+}
+
 .batch-scrape-view {
   max-width: 700px;
   margin: 1rem auto;
@@ -360,18 +503,20 @@ onUnmounted(stopPolling);
   gap: 1rem;
 }
 
-.form-group {
+/* :deep() so the fields rendered by ScrapeOptionsForm get the same layout. */
+:deep(.form-group) {
   display: flex;
   flex-direction: column;
 }
 
-label {
+:deep(label) {
   font-weight: bold;
   margin-bottom: 0.25rem;
 }
 
-textarea,
-select {
+:deep(textarea),
+:deep(select),
+:deep(input[type='text']) {
   padding: 0.5rem;
   font-size: 1rem;
   border: 1px solid var(--color-border);
@@ -380,14 +525,14 @@ select {
   color: var(--color-text);
 }
 
-.form-group small {
+:deep(.form-group small) {
   font-size: 0.8em;
   color: var(--color-text);
   opacity: 0.7;
   margin-top: 3px;
 }
 
-.checkbox-label {
+:deep(.checkbox-label) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -490,6 +635,12 @@ select {
   border: none;
   border-radius: 4px;
   cursor: pointer;
+}
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .download-button:hover {

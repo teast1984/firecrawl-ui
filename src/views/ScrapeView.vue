@@ -19,287 +19,213 @@
           <input id="url" v-model="formData.url" type="text" required />
         </div>
 
-        <div class="form-group">
-          <label for="formats">Output Formats:</label>
-          <select id="formats" v-model="formData.scrapeOptions.formats" multiple>
-            <option value="markdown">Markdown</option>
-            <option value="html">HTML</option>
-            <option value="rawHtml">Raw HTML</option>
-            <option value="links">Links</option>
-            <option value="images">Images</option>
-            <option value="summary">Summary †</option>
-            <option value="screenshot">Screenshot (Viewport)</option>
-            <option value="screenshot@fullPage">Screenshot (Full Page)</option>
-            <option value="json">JSON (Structured Extraction) †</option>
-            <option value="attributes">Attributes</option>
-            <option value="branding">Branding *</option>
-            <option value="changeTracking">Change Tracking (Requires Markdown) *</option>
-          </select>
-          <small>Select one or more formats.</small>
-        </div>
+        <ScrapeOptionsForm
+          v-model="formData.scrapeOptions"
+          :format-options="formatOptions"
+          part="formats"
+        />
 
-        <!-- Change Tracking Options (conditional) -->
-        <div v-if="formData.scrapeOptions.formats.includes('changeTracking')" class="form-group">
-          <label for="changeTrackingThreshold">Change Threshold (%):</label>
-          <input
-            id="changeTrackingThreshold"
-            type="number"
-            min="0"
-            max="100"
-            v-model.number="formData.changeTrackingOptions.threshold"
-          />
-          <small>Minimum percentage change to trigger tracking.</small>
-
-          <label for="changeTrackingFrequency">Check Frequency (minutes):</label>
-          <input
-            id="changeTrackingFrequency"
-            type="number"
-            min="1"
-            v-model.number="formData.changeTrackingOptions.frequency"
-          />
-          <small>Frequency to check for changes.</small>
-        </div>
-
-        <fieldset class="form-group options-fieldset">
-          <legend
-            class="collapsible-header"
-            @click="isScrapeOptionsCollapsed = !isScrapeOptionsCollapsed"
+        <OptionsDisclosure v-model:collapsed="isScrapeOptionsCollapsed" title="Scrape Options">
+          <ScrapeOptionsForm
+            v-model="formData.scrapeOptions"
+            :format-options="formatOptions"
+            part="filters"
           >
-            Scrape Options
-          </legend>
-          <div v-show="!isScrapeOptionsCollapsed">
             <label>
-              <input type="checkbox" v-model="formData.scrapeOptions.onlyMainContent" />
-              Only Main Content (exclude headers, footers, etc.)
-            </label>
-            <label>
-              <input type="checkbox" v-model="formData.scrapeOptions.onlyCleanContent" />
+              <input v-model="formData.scrapeOptions.onlyCleanContent" type="checkbox" />
               Only Clean Content (beta, extra LLM pass to remove residual boilerplate)
             </label>
-            <div class="form-group">
-              <label for="includeTags">Include Tags (comma separated):</label>
-              <input
-                id="includeTags"
-                type="text"
-                v-model="formData.scrapeOptions.includeTags"
-                placeholder="e.g. p, div, span"
-              />
-            </div>
-            <div class="form-group">
-              <label for="excludeTags">Exclude Tags (comma separated):</label>
-              <input
-                id="excludeTags"
-                type="text"
-                v-model="formData.scrapeOptions.excludeTags"
-                placeholder="e.g. script, style"
-              />
-            </div>
-          </div>
-        </fieldset>
+          </ScrapeOptionsForm>
+        </OptionsDisclosure>
 
-        <fieldset class="form-group options-fieldset">
-          <legend
-            class="collapsible-header"
-            @click="isPageOptionsCollapsed = !isPageOptionsCollapsed"
-          >
-            Page Options
-          </legend>
-          <div v-show="!isPageOptionsCollapsed">
-            <div class="grid-layout">
-              <div class="form-group">
-                <label for="waitFor">Wait For (ms):</label>
-                <input
-                  id="waitFor"
-                  v-model.number="formData.pageOptions.waitFor"
-                  type="number"
-                  min="0"
-                />
-                <small>Delay before fetching content.</small>
-              </div>
-              <div class="form-group">
-                <label for="maxAge">Max Age (ms) *:</label>
-                <input
-                  id="maxAge"
-                  v-model.number="formData.pageOptions.maxAge"
-                  type="number"
-                  min="0"
-                />
-                <small>Use cached page if younger than this age.</small>
-              </div>
-              <div class="form-group">
-                <label for="minAge">Min Age (ms) *:</label>
-                <input
-                  id="minAge"
-                  v-model.number="formData.pageOptions.minAge"
-                  type="number"
-                  min="0"
-                />
-                <small>Only return cached data older than this age.</small>
-              </div>
-              <div class="form-group">
-                <label for="timeout">Timeout (ms):</label>
-                <input
-                  id="timeout"
-                  v-model.number="formData.pageOptions.timeout"
-                  type="number"
-                  min="0"
-                />
-                <small>Page request timeout (default: 30000).</small>
-              </div>
-              <div class="form-group">
-                <label for="proxy">Proxy *:</label>
-                <select id="proxy" v-model="formData.pageOptions.proxy">
-                  <option value="">Default</option>
-                  <option value="auto">Auto</option>
-                  <option value="basic">Basic</option>
-                  <option value="stealth">Stealth</option>
-                  <option value="enhanced">Enhanced</option>
-                </select>
-                <small>Proxy type for request.</small>
-              </div>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.mobile" />
-                Emulate Mobile Device
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.skipTlsVerification" />
-                Skip TLS Verification
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.blockAds" />
-                Block Ads & Popups
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.removeBase64Images" />
-                Remove Base64 Images
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.parsePDF" />
-                Parse PDF Files
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.storeInCache" />
-                Store In Cache *
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.lockdown" />
-                Lockdown Mode *
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.redactPII" />
-                Redact PII *
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.pageOptions.zeroDataRetention" />
-                Zero Data Retention *
-              </label>
-            </div>
+        <OptionsDisclosure v-model:collapsed="isPageOptionsCollapsed" title="Page Options">
+          <div class="grid-layout">
             <div class="form-group">
-              <label for="headers">HTTP Headers (JSON format):</label>
-              <textarea
-                id="headers"
-                v-model="headersJson"
-                rows="4"
-                placeholder='{"Authorization": "Bearer token", "Accept": "application/json"}'
-              ></textarea>
-              <div v-if="headersError" class="error-message">{{ headersError }}</div>
-              <small>Enter HTTP headers as JSON object.</small>
-            </div>
-            <div class="form-group">
-              <label for="action">HTTP Action:</label>
-              <select id="action" v-model="formData.pageOptions.action">
-                <option value="GET">GET</option>
-                <option value="POST">POST</option>
-                <option value="PUT">PUT</option>
-                <option value="DELETE">DELETE</option>
-                <option value="PATCH">PATCH</option>
-              </select>
-              <small>Select HTTP method for the request.</small>
-            </div>
-            <div class="form-group">
-              <label for="location">Location *:</label>
-              <select id="location" v-model="formData.pageOptions.location">
-                <option value="">Auto</option>
-                <option value="US">US</option>
-                <option value="EU">EU</option>
-                <option value="ASIA">ASIA</option>
-              </select>
-              <small>Select request location.</small>
-            </div>
-            <div class="form-group">
-              <label for="languages">Languages (comma separated) *:</label>
+              <label for="waitFor">Wait For (ms):</label>
               <input
-                id="languages"
-                type="text"
-                v-model="formData.pageOptions.languages"
-                placeholder="e.g. en-US, fr-FR"
+                id="waitFor"
+                v-model.number="formData.pageOptions.waitFor"
+                type="number"
+                min="0"
               />
-              <small>Preferred languages emulated for the request.</small>
+              <small>Delay before fetching content.</small>
             </div>
             <div class="form-group">
-              <label>Actions:</label>
-              <div
-                v-for="(action, idx) in formData.pageOptions.actions"
-                :key="idx"
-                class="action-item"
-              >
-                <select v-model="action.type">
-                  <option v-for="t in actionTypes" :key="t" :value="t">{{ t }}</option>
-                </select>
-                <template v-if="action.type === 'wait'">
-                  <input
-                    type="number"
-                    v-model.number="action.milliseconds"
-                    placeholder="ms"
-                    min="1"
-                  />
-                  <input type="text" v-model="action.selector" placeholder="selector" />
-                </template>
-                <template v-else-if="action.type === 'screenshot'">
-                  <label class="checkbox-label">
-                    <input type="checkbox" v-model="action.fullPage" /> Full Page
-                  </label>
-                </template>
-                <template v-else-if="action.type === 'click'">
-                  <input type="text" v-model="action.selector" placeholder="selector" />
-                  <label class="checkbox-label">
-                    <input type="checkbox" v-model="action.all" /> All
-                  </label>
-                </template>
-                <template v-else-if="action.type === 'write'">
-                  <input type="text" v-model="action.text" placeholder="text" />
-                </template>
-                <template v-else-if="action.type === 'press'">
-                  <input type="text" v-model="action.key" placeholder="key" />
-                </template>
-                <template v-else-if="action.type === 'scroll'">
-                  <select v-model="action.direction">
-                    <option value="down">down</option>
-                    <option value="up">up</option>
-                  </select>
-                  <input type="text" v-model="action.selector" placeholder="selector" />
-                </template>
-                <template v-else-if="action.type === 'executeJavascript'">
-                  <textarea v-model="action.script" rows="2" placeholder="script"></textarea>
-                </template>
-                <button type="button" class="action-remove" @click="removeAction(idx)">
-                  Remove
-                </button>
-              </div>
-              <button type="button" class="action-add" @click="addAction">Add Action</button>
+              <label for="maxAge">Max Age (ms) *:</label>
+              <input
+                id="maxAge"
+                v-model.number="formData.pageOptions.maxAge"
+                type="number"
+                min="0"
+              />
+              <small>Use cached page if younger than this age.</small>
             </div>
+            <div class="form-group">
+              <label for="minAge">Min Age (ms) *:</label>
+              <input
+                id="minAge"
+                v-model.number="formData.pageOptions.minAge"
+                type="number"
+                min="0"
+              />
+              <small>Only return cached data older than this age.</small>
+            </div>
+            <div class="form-group">
+              <label for="timeout">Timeout (ms):</label>
+              <input
+                id="timeout"
+                v-model.number="formData.pageOptions.timeout"
+                type="number"
+                min="1000"
+                max="300000"
+                placeholder="60000"
+              />
+              <small>Page request timeout, 1000 to 300000 (server default: 60000).</small>
+            </div>
+            <div class="form-group">
+              <label for="proxy">Proxy *:</label>
+              <select id="proxy" v-model="formData.pageOptions.proxy">
+                <option value="">Default</option>
+                <option value="auto">Auto</option>
+                <option value="basic">Basic</option>
+                <option value="stealth">Stealth</option>
+                <option value="enhanced">Enhanced</option>
+              </select>
+              <small>Proxy type for request.</small>
+            </div>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.mobile" type="checkbox" />
+              Emulate Mobile Device
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.skipTlsVerification" type="checkbox" />
+              Skip TLS Verification
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.blockAds" type="checkbox" />
+              Block Ads & Popups
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.removeBase64Images" type="checkbox" />
+              Remove Base64 Images
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.parsePDF" type="checkbox" />
+              Parse PDF and Image Files (unchecked: PDF returned as base64)
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.storeInCache" type="checkbox" />
+              Store In Cache *
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.lockdown" type="checkbox" />
+              Lockdown Mode *
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.redactPII" type="checkbox" />
+              Redact PII *
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.pageOptions.zeroDataRetention" type="checkbox" />
+              Zero Data Retention *
+            </label>
           </div>
-        </fieldset>
+          <div class="form-group">
+            <label for="headers">HTTP Headers (JSON format):</label>
+            <textarea
+              id="headers"
+              v-model="headersJson"
+              rows="4"
+              placeholder='{"Authorization": "Bearer token", "Accept": "application/json"}'
+            ></textarea>
+            <div v-if="headersError" class="error-message">{{ headersError }}</div>
+            <small>Enter HTTP headers as JSON object.</small>
+          </div>
+          <div class="form-group">
+            <label for="location">Location *:</label>
+            <input
+              id="location"
+              v-model="formData.pageOptions.location"
+              type="text"
+              maxlength="2"
+              placeholder="US"
+            />
+            <div v-if="locationError" class="error-message">{{ locationError }}</div>
+            <small
+              >Two-letter ISO country code (e.g. US, DE, JP). Empty: server default (US).</small
+            >
+          </div>
+          <div class="form-group">
+            <label for="languages">Languages (comma separated) *:</label>
+            <input
+              id="languages"
+              v-model="formData.pageOptions.languages"
+              type="text"
+              placeholder="e.g. en-US, fr-FR"
+            />
+            <small>Preferred languages emulated for the request.</small>
+          </div>
+          <div class="form-group">
+            <label>Actions:</label>
+            <div
+              v-for="(action, idx) in formData.pageOptions.actions"
+              :key="idx"
+              class="action-item"
+            >
+              <select v-model="action.type">
+                <option v-for="t in actionTypes" :key="t" :value="t">{{ t }}</option>
+              </select>
+              <template v-if="action.type === 'wait'">
+                <input
+                  v-model.number="action.milliseconds"
+                  type="number"
+                  placeholder="ms"
+                  min="1"
+                />
+                <input v-model="action.selector" type="text" placeholder="selector" />
+              </template>
+              <template v-else-if="action.type === 'screenshot'">
+                <label class="checkbox-label">
+                  <input v-model="action.fullPage" type="checkbox" /> Full Page
+                </label>
+              </template>
+              <template v-else-if="action.type === 'click'">
+                <input v-model="action.selector" type="text" placeholder="selector" />
+                <label class="checkbox-label">
+                  <input v-model="action.all" type="checkbox" /> All
+                </label>
+              </template>
+              <template v-else-if="action.type === 'write'">
+                <input v-model="action.text" type="text" placeholder="text" />
+              </template>
+              <template v-else-if="action.type === 'press'">
+                <input v-model="action.key" type="text" placeholder="key" />
+              </template>
+              <template v-else-if="action.type === 'scroll'">
+                <select v-model="action.direction">
+                  <option value="down">down</option>
+                  <option value="up">up</option>
+                </select>
+                <input v-model="action.selector" type="text" placeholder="selector" />
+              </template>
+              <template v-else-if="action.type === 'executeJavascript'">
+                <textarea v-model="action.script" rows="2" placeholder="script"></textarea>
+              </template>
+              <button type="button" class="action-remove" @click="removeAction(idx)">Remove</button>
+            </div>
+            <button type="button" class="action-add" @click="addAction">Add Action</button>
+          </div>
+        </OptionsDisclosure>
 
-        <fieldset
+        <OptionsDisclosure
           v-if="formData.scrapeOptions.formats.includes('json')"
-          class="form-group options-fieldset"
+          title="JSON Format (Structured Extraction) †"
+          :collapsible="false"
         >
-          <legend>JSON Format (Structured Extraction) †</legend>
-          <small class="fieldset-hint">
-            Replaces the deprecated /v2/extract endpoint. Provide a prompt, a JSON schema, or both
-            to extract structured data with an LLM.
-          </small>
+          <template #hint>
+            Replaces the deprecated Extract endpoint. Provide a prompt, a JSON schema, or both to
+            extract structured data with an LLM.
+          </template>
           <div class="form-group">
             <label for="jsonPrompt">Prompt:</label>
             <textarea
@@ -323,7 +249,7 @@
               {{ jsonFormatSchemaError }}
             </div>
           </div>
-        </fieldset>
+        </OptionsDisclosure>
 
         <div v-if="formData.scrapeOptions.formats.includes('attributes')" class="form-group">
           <label for="attributesOptions">Attribute Selectors (JSON format):</label>
@@ -357,30 +283,14 @@
       <!-- Preview: markdown rendered to sanitized HTML; falls back to a raw
            dump when there is no markdown (e.g. HTML-only or JSON results). -->
       <div v-if="activeTab === 'preview'" class="preview-pane">
-        <!-- eslint-disable-next-line vue/no-v-html -- content is sanitized via DOMPurify in previewHtml -->
+        <!-- eslint-disable-next-line vue/no-v-html -- content is sanitized by renderMarkdown in previewHtml -->
         <div v-if="previewHtml" class="markdown-body" v-html="previewHtml"></div>
         <pre v-else>{{ previewContent }}</pre>
       </div>
 
-      <!-- Markdown: raw markdown via CodeBlock -->
-      <CodeBlock v-else-if="activeTab === 'markdown'" :content="markdownContent" label="Markdown" />
-
-      <!-- HTML: raw html string via CodeBlock -->
-      <CodeBlock v-else-if="activeTab === 'html'" :content="htmlContent" label="HTML" />
-
-      <!-- Links: list of discovered links via CodeBlock -->
-      <CodeBlock v-else-if="activeTab === 'links'" :content="linksContent" label="Links" />
-
-      <!-- Screenshot: rendered image -->
-      <div v-else-if="activeTab === 'screenshot'" class="screenshot-pane">
-        <img :src="screenshotContent" alt="Page screenshot" />
-      </div>
-
-      <!-- Metadata: page metadata object as JSON -->
-      <CodeBlock v-else-if="activeTab === 'metadata'" :json="metadataContent" label="Metadata" />
-
-      <!-- JSON: the full result object -->
-      <CodeBlock v-else :json="result" label="JSON" />
+      <!-- Other tabs: raw markdown/HTML/links, screenshot, metadata, or the
+           full result object as JSON -->
+      <ResultViewer v-else :doc="resultData" :tab="activeTab" :json="result" />
     </template>
 
     <!-- Response actions: copy current tab payload + download menu -->
@@ -394,14 +304,29 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, inject, watch, computed } from 'vue';
+import { defineComponent, ref, watch, computed } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import type { FirecrawlScrapingApi } from '../services/firecrawl';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
+import { useApi } from '../plugins/api';
+import { describeRequestError, getErrorMessage, isUnauthorized } from '@/utils/errors';
+import { checkCountryCode, firstFormError } from '@/utils/formValidation';
+import { renderMarkdown } from '@/utils/sanitize';
 import PlaygroundLayout from '../components/playground/PlaygroundLayout.vue';
-import CodeBlock from '../components/playground/CodeBlock.vue';
 import CopyButton from '../components/playground/CopyButton.vue';
+import ResultViewer from '@/components/ResultViewer.vue';
+import ScrapeOptionsForm from '@/components/ScrapeOptionsForm.vue';
+import OptionsDisclosure from '@/components/OptionsDisclosure.vue';
+import {
+  buildDocumentTabs,
+  getDocumentHtml,
+  getDocumentLinks,
+  getDocumentMarkdown,
+  type ResultTab,
+} from '@/utils/resultDocument';
+import {
+  SCRAPE_FORMAT_OPTIONS,
+  buildTagFilters,
+  type ScrapeOptionsFormValue,
+} from '@/utils/scrapeOptions';
 
 type ScrapeResult = {
   success: boolean;
@@ -418,17 +343,16 @@ type ScrapeResult = {
  * @property {boolean} [removeBase64Images] - Remove Base64 encoded images.
  * @property {number} [maxAge] - Use cached page if younger than this age in milliseconds.
  * @property {number} [minAge] - Only return cached data older than this age in milliseconds.
- * @property {boolean} [parsePDF] - Parse PDF files instead of returning base64.
+ * @property {boolean} [parsePDF] - Parse PDF and image files; false returns PDFs as base64.
  * @property {boolean} [storeInCache] - Store the page in Firecrawl cache.
  * @property {boolean} [lockdown] - Enable lockdown mode for the request.
  * @property {boolean} [redactPII] - Redact personally identifiable information from the output.
  * @property {boolean} [zeroDataRetention] - Disable data retention for the request.
  * @property {'basic' | 'stealth' | 'enhanced' | 'auto' | ''} [proxy] - Proxy type for the request.
  * @property {Record<string, string>} [headers] - HTTP headers as a JSON object.
- * @property {string} [action] - HTTP method for the request (e.g., 'GET', 'POST').
- * @property {string} [location] - Request location (e.g., 'US', 'EU', 'ASIA').
+ * @property {string} [location] - ISO 3166-1 alpha-2 country code (e.g., 'US', 'DE').
  * @property {string} [languages] - Comma-separated preferred languages for the request.
- * @property {any[]} [actions] - Actions to perform on the page prior to scraping.
+ * @property {PageAction[]} actions - Actions to perform on the page prior to scraping.
  */
 interface FormDataPageOptions {
   waitFor?: number;
@@ -446,26 +370,34 @@ interface FormDataPageOptions {
   zeroDataRetention?: boolean;
   proxy?: 'basic' | 'stealth' | 'enhanced' | 'auto' | '';
   headers?: Record<string, string>;
-  action?: string;
   location?: string;
   languages?: string;
-  actions?: any[];
+  actions: PageAction[];
 }
 
 /**
- * @typedef {object} FormDataScrapeOptions
- * @property {string[]} formats - Array of output formats (e.g., "json", "markdown").
- * @property {boolean} [onlyMainContent] - Scrape only the main content, excluding headers, footers, etc.
- * @property {boolean} [onlyCleanContent] - Run an extra LLM pass to remove residual boilerplate.
- * @property {string} [includeTags] - Comma-separated list of HTML tags to include.
- * @property {string} [excludeTags] - Comma-separated list of HTML tags to exclude.
+ * A browser action performed before scraping, as edited in the actions list.
  */
-interface FormDataScrapeOptions {
-  formats: string[];
-  onlyMainContent?: boolean;
+interface PageAction {
+  type: string;
+  milliseconds?: number;
+  selector?: string;
+  text?: string;
+  key?: string;
+  direction?: string;
+  script?: string;
+  fullPage?: boolean;
+  all?: boolean;
+}
+
+/**
+ * Shared scrape options (formats, main content, tag filters) plus the
+ * Scrape-only clean content toggle.
+ * @typedef {object} FormDataScrapeOptions
+ * @property {boolean} [onlyCleanContent] - Run an extra LLM pass to remove residual boilerplate.
+ */
+interface FormDataScrapeOptions extends ScrapeOptionsFormValue {
   onlyCleanContent?: boolean;
-  includeTags?: string;
-  excludeTags?: string;
 }
 
 /**
@@ -480,29 +412,17 @@ interface FormDataAttributesOptions {
 }
 
 /**
- * @typedef {object} FormDataChangeTrackingOptions
- * @property {number} threshold - Minimum percentage change to trigger tracking.
- * @property {number} frequency - Frequency in minutes to check for changes.
- */
-interface FormDataChangeTrackingOptions {
-  threshold: number;
-  frequency: number;
-}
-
-/**
  * @typedef {object} FormData
  * @property {string} url - The URL to scrape.
  * @property {FormDataPageOptions} pageOptions - Options related to page loading and network requests.
  * @property {FormDataScrapeOptions} scrapeOptions - Options related to content scraping.
  * @property {FormDataAttributesOptions} [attributesOptions] - Options for attribute extraction when 'attributes' format is selected.
- * @property {FormDataChangeTrackingOptions} changeTrackingOptions - Options for change tracking.
  */
 interface FormData {
   url: string;
   pageOptions: FormDataPageOptions;
   scrapeOptions: FormDataScrapeOptions;
   attributesOptions?: FormDataAttributesOptions;
-  changeTrackingOptions: FormDataChangeTrackingOptions;
 }
 
 /**
@@ -514,8 +434,10 @@ export default defineComponent({
   name: 'ScrapeView',
   components: {
     PlaygroundLayout,
-    CodeBlock,
     CopyButton,
+    ResultViewer,
+    ScrapeOptionsForm,
+    OptionsDisclosure,
   },
   /**
    * Setup function for the ScrapeView component.
@@ -526,7 +448,7 @@ export default defineComponent({
     const router = useRouter();
     const route = useRoute();
     // Inject the API client for scraping operations.
-    const api = inject('api') as { scraping: FirecrawlScrapingApi };
+    const api = useApi();
 
     /**
      * Reactive form data for scrape configuration.
@@ -550,7 +472,6 @@ export default defineComponent({
         zeroDataRetention: false,
         proxy: '',
         headers: {},
-        action: 'GET', // Default HTTP action
         location: '',
         languages: '',
         actions: [],
@@ -564,10 +485,6 @@ export default defineComponent({
       },
       attributesOptions: {
         selectors: [],
-      },
-      changeTrackingOptions: {
-        threshold: 10,
-        frequency: 60,
       },
     });
 
@@ -641,46 +558,19 @@ export default defineComponent({
      * Raw markdown string from the result, when present.
      * @returns {string}
      */
-    const markdownContent = computed<string>(() => {
-      const md = resultData.value?.markdown;
-      return typeof md === 'string' ? md : '';
-    });
+    const markdownContent = computed<string>(() => getDocumentMarkdown(resultData.value));
 
     /**
      * Raw HTML string from the result (prefers `html`, falls back to `rawHtml`).
      * @returns {string}
      */
-    const htmlContent = computed<string>(() => {
-      const html = resultData.value?.html ?? resultData.value?.rawHtml;
-      return typeof html === 'string' ? html : '';
-    });
+    const htmlContent = computed<string>(() => getDocumentHtml(resultData.value));
 
     /**
      * Newline-joined list of discovered links, when present.
      * @returns {string}
      */
-    const linksContent = computed<string>(() => {
-      const links = resultData.value?.links;
-      return Array.isArray(links) ? links.join('\n') : '';
-    });
-
-    /**
-     * Screenshot data URL from the result, when present.
-     * @returns {string}
-     */
-    const screenshotContent = computed<string>(() => {
-      const shot = resultData.value?.screenshot;
-      return typeof shot === 'string' ? shot : '';
-    });
-
-    /**
-     * Page metadata object from the result, when present.
-     * @returns {Record<string, unknown> | null}
-     */
-    const metadataContent = computed<Record<string, unknown> | null>(() => {
-      const meta = resultData.value?.metadata;
-      return meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : null;
-    });
+    const linksContent = computed<string>(() => getDocumentLinks(resultData.value));
 
     /**
      * Text shown in the Preview tab: rendered markdown if available, otherwise
@@ -696,16 +586,14 @@ export default defineComponent({
     /**
      * Preview markdown parsed to sanitized HTML for the rendered Preview tab.
      *
-     * The scraped markdown is untrusted content, so the HTML produced by
-     * `marked` is run through DOMPurify before it reaches `v-html` to prevent
-     * XSS from malicious page content. Returns an empty string when there is no
+     * The scraped markdown is untrusted content, so `renderMarkdown` runs the
+     * HTML produced by `marked` through DOMPurify with an explicit allowlist
+     * before it reaches `v-html`. Returns an empty string when there is no
      * markdown to render (the Preview pane then falls back to the raw dump).
      * @returns {string}
      */
     const previewHtml = computed<string>(() => {
-      if (!markdownContent.value) return '';
-      const rawHtml = marked.parse(markdownContent.value, { async: false }) as string;
-      return DOMPurify.sanitize(rawHtml);
+      return renderMarkdown(markdownContent.value);
     });
 
     /**
@@ -713,19 +601,9 @@ export default defineComponent({
      * Only tabs backed by real data are shown; JSON is always available.
      * @returns {{ key: string; label: string }[]}
      */
-    const responseTabs = computed<{ key: string; label: string }[]>(() => {
-      const tabs: { key: string; label: string }[] = [];
-      if (markdownContent.value || htmlContent.value) {
-        tabs.push({ key: 'preview', label: 'Preview' });
-      }
-      if (markdownContent.value) tabs.push({ key: 'markdown', label: 'Markdown' });
-      if (htmlContent.value) tabs.push({ key: 'html', label: 'HTML' });
-      if (linksContent.value) tabs.push({ key: 'links', label: 'Links' });
-      if (screenshotContent.value) tabs.push({ key: 'screenshot', label: 'Screenshot' });
-      if (metadataContent.value) tabs.push({ key: 'metadata', label: 'Metadata' });
-      tabs.push({ key: 'json', label: 'JSON' });
-      return tabs;
-    });
+    const responseTabs = computed<ResultTab[]>(() =>
+      buildDocumentTabs(resultData.value, { includePreview: true }),
+    );
 
     /**
      * Status label for the playground status bar: reflects success, error, or idle.
@@ -746,6 +624,14 @@ export default defineComponent({
       if (result.value) return 'success';
       return 'idle';
     });
+
+    /**
+     * Validation message for the location country field, empty when valid.
+     * @type {ComputedRef<string>}
+     */
+    const locationError = computed(
+      () => checkCountryCode(formData.value.pageOptions.location).error ?? '',
+    );
 
     /**
      * Validates if a given string is a well-formed URL.
@@ -781,15 +667,28 @@ export default defineComponent({
         return;
       }
 
+      // Never send a request while a JSON or location field is invalid: the
+      // last valid value would otherwise be submitted without any warning.
+      const formats = formData.value.scrapeOptions.formats;
+      const fieldError = firstFormError([
+        headersError.value,
+        formats.includes('json') ? jsonFormatSchemaError.value : '',
+        formats.includes('attributes') ? attributesOptionsError.value : '',
+        locationError.value,
+      ]);
+      if (fieldError) {
+        error.value = `Please fix the form before submitting: ${fieldError}`;
+        return;
+      }
+
       // Build the location object from the selected country and optional languages.
       const languages = (formData.value.pageOptions.languages ?? '')
         .split(',')
         .map((lang) => lang.trim())
         .filter((lang) => lang !== '');
+      const country = checkCountryCode(formData.value.pageOptions.location).code;
       const locationPayload: { country?: string; languages?: string[] } = {
-        ...(formData.value.pageOptions.location && formData.value.pageOptions.location !== ''
-          ? { country: formData.value.pageOptions.location }
-          : {}),
+        ...(country ? { country } : {}),
         ...(languages.length > 0 ? { languages } : {}),
       };
 
@@ -812,8 +711,7 @@ export default defineComponent({
           skipTlsVerification: true,
         }),
         ...(formData.value.pageOptions.timeout !== undefined &&
-          formData.value.pageOptions.timeout > 0 &&
-          formData.value.pageOptions.timeout !== 30000 && {
+          formData.value.pageOptions.timeout > 0 && {
             timeout: formData.value.pageOptions.timeout,
           }),
         ...(formData.value.pageOptions.blockAds === false && {
@@ -831,10 +729,9 @@ export default defineComponent({
         ...(formData.value.pageOptions.zeroDataRetention === true && {
           zeroDataRetention: true,
         }),
-        ...(formData.value.pageOptions.proxy &&
-          formData.value.pageOptions.proxy !== '' && {
-            proxy: formData.value.pageOptions.proxy,
-          }),
+        ...(formData.value.pageOptions.proxy && {
+          proxy: formData.value.pageOptions.proxy,
+        }),
         ...(formData.value.pageOptions.headers &&
           Object.keys(formData.value.pageOptions.headers).length > 0 && {
             headers: formData.value.pageOptions.headers,
@@ -855,20 +752,7 @@ export default defineComponent({
         ...(formData.value.scrapeOptions.onlyCleanContent === true && {
           onlyCleanContent: true,
         }),
-        ...(formData.value.scrapeOptions.includeTags &&
-          formData.value.scrapeOptions.includeTags.trim() !== '' && {
-            includeTags: formData.value.scrapeOptions.includeTags
-              .split(',')
-              .map((tag) => tag.trim())
-              .filter((tag) => tag !== ''),
-          }),
-        ...(formData.value.scrapeOptions.excludeTags &&
-          formData.value.scrapeOptions.excludeTags.trim() !== '' && {
-            excludeTags: formData.value.scrapeOptions.excludeTags
-              .split(',')
-              .map((tag) => tag.trim())
-              .filter((tag) => tag !== ''),
-          }),
+        ...buildTagFilters(formData.value.scrapeOptions),
 
         // Build the JSON format object (prompt and/or schema) when 'json' is selected.
         ...(formData.value.scrapeOptions.formats.includes('json') &&
@@ -885,12 +769,6 @@ export default defineComponent({
           formData.value.attributesOptions.selectors.length > 0 && {
             attributesOptions: formData.value.attributesOptions,
           }),
-        ...(formData.value.scrapeOptions.formats.includes('changeTracking') && {
-          changeTrackingOptions: {
-            threshold: formData.value.changeTrackingOptions?.threshold ?? 10,
-            frequency: formData.value.changeTrackingOptions?.frequency ?? 60,
-          },
-        }),
       };
 
       // Record the request start time to compute elapsed duration on resolve.
@@ -898,23 +776,14 @@ export default defineComponent({
       try {
         loading.value = true;
         error.value = '';
-        console.log('Sending scrape request:', JSON.stringify(requestPayload, null, 2));
         const response = await api.scraping.scrapeAndExtractFromUrl(requestPayload);
         result.value = response.data;
       } catch (err: unknown) {
-        if (err instanceof Error) {
-          if (err.message.includes('401')) {
-            router.push({ name: 'ApiConfig' });
-            return;
-          }
-          error.value = err.message.includes('404')
-            ? 'Page not found (404)'
-            : err.message.includes('Network Error')
-              ? 'Network connection failed'
-              : err.message;
-        } else {
-          error.value = 'An unexpected error occurred.';
+        if (isUnauthorized(err)) {
+          router.push({ name: 'api-config' });
+          return;
         }
+        error.value = describeRequestError(err);
       } finally {
         // Capture how long the request took for the playground status bar.
         durationMs.value = performance.now() - startedAt;
@@ -1021,9 +890,9 @@ export default defineComponent({
         try {
           jsonFormatSchema.value = JSON.parse(newVal);
           jsonFormatSchemaError.value = '';
-        } catch (e: any) {
+        } catch (e) {
           jsonFormatSchema.value = undefined;
-          jsonFormatSchemaError.value = `Invalid JSON: ${e.message}`;
+          jsonFormatSchemaError.value = `Invalid JSON: ${getErrorMessage(e)}`;
         }
       },
       { immediate: true },
@@ -1079,8 +948,8 @@ export default defineComponent({
         try {
           formData.value.pageOptions.headers = newVal ? JSON.parse(newVal) : {};
           headersError.value = '';
-        } catch (e: any) {
-          headersError.value = `Invalid JSON: ${e.message}`;
+        } catch (e) {
+          headersError.value = `Invalid JSON: ${getErrorMessage(e)}`;
         }
       },
       { immediate: true },
@@ -1120,6 +989,7 @@ export default defineComponent({
       loading,
       headersJson,
       headersError,
+      locationError,
       error,
       result,
       handleSubmit,
@@ -1144,10 +1014,10 @@ export default defineComponent({
       markdownContent,
       htmlContent,
       linksContent,
-      screenshotContent,
-      metadataContent,
       previewContent,
       previewHtml,
+      resultData,
+      formatOptions: SCRAPE_FORMAT_OPTIONS,
     };
   },
 });
@@ -1157,53 +1027,9 @@ export default defineComponent({
 /* ---------------------------------------------------------------------------
  * Form layout — spacing and field groups.
  * --------------------------------------------------------------------------- */
-.form-group {
+/* :deep() so the fields rendered by ScrapeOptionsForm keep the same spacing. */
+:deep(.form-group) {
   margin-bottom: 1.25rem;
-}
-
-/* ---------------------------------------------------------------------------
- * Collapsible option fieldsets — frosted glass cards so they read as nested
- * panels floating over the request pane aurora. Hover lifts the card gently.
- * --------------------------------------------------------------------------- */
-.options-fieldset {
-  /* Glass surface: translucent fill + heavy blur to show the aurora through. */
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  border: 1px solid var(--glass-border);
-  padding: 1rem;
-  border-radius: var(--radius-md);
-  margin-bottom: 1.25rem;
-  transition:
-    border-color var(--transition),
-    box-shadow var(--transition),
-    transform var(--transition);
-}
-
-.options-fieldset:hover {
-  /* Subtle lift so nested panels feel interactive, not static. */
-  border-color: var(--color-border-hover);
-  box-shadow: var(--box-shadow-card);
-  transform: translateY(-2px);
-}
-
-.options-fieldset legend {
-  font-weight: 700;
-  padding: 0 0.4rem;
-  color: var(--color-heading);
-}
-
-/* ---------------------------------------------------------------------------
- * Collapsible legend header — pointer + violet hover to signal interactivity.
- * --------------------------------------------------------------------------- */
-.collapsible-header {
-  cursor: pointer;
-  user-select: none;
-  transition: color var(--transition-fast);
-}
-
-.collapsible-header:hover {
-  color: var(--brand-strong);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1222,20 +1048,12 @@ export default defineComponent({
   gap: 0.4rem;
 }
 
-/* Helper text under form fields. */
-.form-group small {
+/* Helper text under form fields, shared form fields included. */
+:deep(.form-group small) {
   display: block;
   font-size: 0.8em;
   color: var(--color-text-mute);
   margin-top: 0.2rem;
-}
-
-/* Help text shown directly under a fieldset legend. */
-.fieldset-hint {
-  display: block;
-  font-size: 0.8em;
-  color: var(--color-text-mute);
-  margin-bottom: 0.75rem;
 }
 
 /* Footnote explaining the "*" marker on cloud-only (official API) options. */
@@ -1470,28 +1288,5 @@ export default defineComponent({
 .markdown-body th {
   font-weight: 700;
   background: var(--color-background-soft);
-}
-
-/* ---------------------------------------------------------------------------
- * Screenshot pane — centered, scrollable image surface.
- * Same glass fill treatment as the preview pane for visual cohesion.
- * --------------------------------------------------------------------------- */
-.screenshot-pane {
-  height: 100%;
-  overflow: auto;
-  padding: 1rem;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  /* Glass fill keeps the aurora visible behind the screenshot. */
-  background: var(--glass-fill);
-}
-
-.screenshot-pane img {
-  max-width: 100%;
-  height: auto;
-  /* Glass-bordered image frame matches the panel language. */
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-sm);
 }
 </style>
