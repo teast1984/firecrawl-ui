@@ -16,7 +16,7 @@
   >
     <!-- ── Request pane ─────────────────────────────────────────────────── -->
     <template #request>
-      <form @submit.prevent="handleSubmit" class="map-form">
+      <form class="map-form" @submit.prevent="handleSubmit">
         <div class="form-group">
           <label for="baseUrl">Base URL</label>
           <input
@@ -44,14 +44,14 @@
 
         <div class="form-group form-group--checkbox">
           <label class="checkbox-label">
-            <input type="checkbox" v-model="includeSubdomains" />
+            <input v-model="includeSubdomains" type="checkbox" />
             Include Subdomains
           </label>
         </div>
 
         <div class="form-group">
           <label for="limit">Limit</label>
-          <input id="limit" v-model.number="limit" type="number" min="1" max="30000" />
+          <input id="limit" v-model.number="limit" type="number" min="1" max="100000" />
         </div>
 
         <div class="form-group">
@@ -68,43 +68,61 @@
 
     <!-- ── Response pane ───────────────────────────────────────────────── -->
     <template #response="{ activeTab }">
-      <!-- Single notice banner: fallback disclaimer with optional API warning -->
-      <div
-        v-if="notice"
-        class="notice-banner"
-        :class="noticeType === 'warning' ? 'notice-banner--warning' : 'notice-banner--info'"
-      >
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z" />
-          <path d="M12 16v-4" />
-          <path d="M12 8h.01" />
-        </svg>
-        <span>{{ notice }}</span>
-      </div>
-
-      <!-- Links tab -->
+      <!-- Links tab: rendered list with per-item copy + open affordance -->
       <div v-if="activeTab === 'links'" class="links-pane">
-        <!-- Zero-links state -->
-        <div v-if="showZero" class="zero-state">
-          <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true">
-            <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
-            <path d="M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
-            <path d="M8 12h8M8 16h5" />
-          </svg>
-          <p>No links found.</p>
+        <div class="links-toolbar">
+          <div class="filter-group">
+            <label for="linkFilter">Filter</label>
+            <input
+              id="linkFilter"
+              v-model="filterQuery"
+              type="text"
+              placeholder="Filter by URL, title or description"
+            />
+          </div>
+          <div class="selection-bar">
+            <span class="selection-count">{{ filterStatus }} · {{ selected.size }} selected</span>
+            <button type="button" class="mini-btn" @click="selectAllShown">Select all shown</button>
+            <button
+              type="button"
+              class="mini-btn"
+              :disabled="selected.size === 0"
+              @click="clearSelection"
+            >
+              Clear selection
+            </button>
+            <button
+              type="button"
+              class="download-btn"
+              :disabled="selected.size === 0"
+              @click="sendToBatch"
+            >
+              Batch scrape selected ({{ selected.size }})
+            </button>
+          </div>
         </div>
-
-        <ul v-else-if="urls.length > 0" class="url-list">
-          <li v-for="(url, index) in urls" :key="index" class="url-item">
-            <span class="url-text" :title="url">{{ url }}</span>
+        <ul class="url-list">
+          <li v-for="link in filteredLinks" :key="link.url" class="url-item">
+            <input
+              type="checkbox"
+              class="select-box"
+              :checked="selected.has(link.url)"
+              :aria-label="link.url"
+              @change="toggleSelected(link.url)"
+            />
+            <div class="url-body">
+              <span v-if="link.title" class="link-title">{{ link.title }}</span>
+              <span class="url-text" :title="link.url">{{ link.url }}</span>
+              <span v-if="link.description" class="link-description">{{ link.description }}</span>
+            </div>
             <div class="url-actions">
-              <CopyButton :text="url" label="Copy URL" />
+              <CopyButton :text="link.url" label="Copy URL" />
               <a
-                :href="url"
+                :href="link.url"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="open-link"
-                :aria-label="`Open ${url} in a new tab`"
+                :aria-label="`Open ${link.url} in a new tab`"
               >
                 <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
                   <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
@@ -118,14 +136,14 @@
         </ul>
       </div>
 
-      <!-- JSON tab -->
-      <CodeBlock v-else-if="activeTab === 'json'" :json="urls" label="JSON" />
+      <!-- JSON tab: raw result dump -->
+      <CodeBlock v-else-if="activeTab === 'json'" :json="links" label="JSON" />
     </template>
 
     <!-- ── Response actions: copy + download buttons in tab bar ───────── -->
     <template #response-actions>
-      <CopyButton v-if="urls.length > 0" :text="urlListText" label="Copy URL list" />
-      <button v-if="urls.length > 0" type="button" class="download-btn" @click="downloadJson">
+      <CopyButton v-if="hasResult" :text="urlListText" label="Copy URL list" />
+      <button v-if="hasResult" type="button" class="download-btn" @click="downloadJson">
         Download JSON
       </button>
     </template>
@@ -133,9 +151,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
-import type { FirecrawlMappingApi, FirecrawlScrapingApi } from '@/services/firecrawl';
+import { ref, computed, onMounted } from 'vue';
+import { useApi } from '@/plugins/api';
+import { getErrorMessage } from '@/utils/errors';
+import { useRoute, useRouter } from 'vue-router';
+import { filterMapLinks, type MapLink } from '@/utils/mapLinks';
+import { setPendingBatchUrls } from '@/utils/batchHandoff';
+import { newLocalJobId, recordJob } from '@/utils/jobHistory';
 import PlaygroundLayout from './playground/PlaygroundLayout.vue';
 import CodeBlock from './playground/CodeBlock.vue';
 import CopyButton from './playground/CopyButton.vue';
@@ -143,36 +165,28 @@ import CopyButton from './playground/CopyButton.vue';
 /**
  * MapView Component
  *
- * Allows users to map URLs starting from a specified base URL, with optional
- * search, sitemap handling, subdomain inclusion, and limits. If /v2/map returns
- * zero links, a single bounded /v2/scrape fallback discovers homepage links.
+ * This component allows users to map URLs starting from a specified base URL.
+ * It provides various options for mapping, including search queries, sitemap handling,
+ * and limits on the number of links to retrieve.
  */
 
 /**
  * Injects the API instance provided by the API plugin.
- * Expected to expose `mapping` and `scraping` clients.
+ * This instance is expected to contain a `mapping` property for URL mapping operations.
  */
-const api = inject('api') as
-  { mapping?: FirecrawlMappingApi; scraping?: FirecrawlScrapingApi } | undefined;
-if (!api?.mapping) {
-  throw new Error(
-    'Mapping API is not available. Ensure the API plugin provides the mapping service.',
-  );
-}
-if (!api?.scraping) {
-  throw new Error(
-    'Scraping API is not available. Ensure the API plugin provides the scraping service.',
-  );
-}
+const api = useApi();
 
+/**
+ * Reactive variable for the base URL entered by the user.
+ * @type {Ref<string>}
+ */
 const baseUrl = ref('');
-const search = ref('');
-const sitemapMode = ref<'include' | 'skip' | 'only'>('include');
-const includeSubdomains = ref(false);
-const limit = ref(5000);
-const timeout = ref<number | null>(null);
 
 const route = useRoute();
+const router = useRouter();
+
+// Pre-fill the URL field from the ?url= query parameter (passed by the
+// home-page launcher when the user picks a tool with a URL already typed).
 onMounted(() => {
   const q = route.query.url;
   const initialUrl = Array.isArray(q) ? q[0] : q;
@@ -181,82 +195,153 @@ onMounted(() => {
   }
 });
 
-const urls = ref<string[]>([]);
+/**
+ * Reactive variable for the optional search query used when mapping URLs.
+ * @type {Ref<string>}
+ */
+const search = ref('');
+
+/**
+ * Reactive variable holding the sitemap strategy sent to the `/v2/map` endpoint.
+ *
+ * Defaults to `include`, matching the API default: the sitemap is the only link
+ * source a self-hosted Firecrawl instance can rely on, so defaulting to `skip`
+ * made every map request return an empty list there.
+ *
+ * @type {Ref<'include' | 'skip' | 'only'>}
+ */
+const sitemapMode = ref<'include' | 'skip' | 'only'>('include');
+
+/**
+ * Reactive variable to control whether subdomains of the website should be included in the mapping.
+ * Defaults to `true`, like the v2 API.
+ * @type {Ref<boolean>}
+ */
+const includeSubdomains = ref(true);
+
+/**
+ * Reactive variable for the maximum number of links to return.
+ * Defaults to `5000`.
+ * @type {Ref<number>}
+ */
+const limit = ref(5000);
+
+/**
+ * Reactive variable for the request timeout in milliseconds.
+ * Can be `null` if no timeout is specified.
+ * @type {Ref<number | null>}
+ */
+const timeout = ref<number | null>(null);
+
+/**
+ * Links returned by the API, with title and description when the server provides them.
+ */
+const links = ref<MapLink[]>([]);
+
+/** Plain URL list derived from `links`. */
+const urls = computed<string[]>(() => links.value.map((link) => link.url));
+
+/** Free-text filter applied to the displayed links. */
+const filterQuery = ref('');
+
+/** Links matching the current filter. */
+const filteredLinks = computed<MapLink[]>(() => filterMapLinks(links.value, filterQuery.value));
+
+/** Selected URLs; always replaced with a new Set so reactivity triggers. */
+const selected = ref<Set<string>>(new Set());
+
+/** "N of M links" while filtering, otherwise the plain count. */
+const filterStatus = computed<string>(() =>
+  filteredLinks.value.length === links.value.length
+    ? `${links.value.length} link${links.value.length === 1 ? '' : 's'}`
+    : `${filteredLinks.value.length} of ${links.value.length} links`,
+);
+
+/** Toggle one URL in the selection. */
+function toggleSelected(url: string): void {
+  const next = new Set(selected.value);
+  if (!next.delete(url)) next.add(url);
+  selected.value = next;
+}
+
+/** Add every currently shown link to the selection (hidden selections are kept). */
+function selectAllShown(): void {
+  const next = new Set(selected.value);
+  for (const link of filteredLinks.value) next.add(link.url);
+  selected.value = next;
+}
+
+/** Empty the selection. */
+function clearSelection(): void {
+  selected.value = new Set();
+}
+
+/** Hand the selected URLs (in list order) to Batch scrape and navigate there. */
+function sendToBatch(): void {
+  if (selected.value.size === 0) return;
+  setPendingBatchUrls(urls.value.filter((url) => selected.value.has(url)));
+  void router.push({ name: 'batch-scrape' });
+}
+
+/**
+ * Reactive variable indicating whether an API request is currently in progress.
+ * @type {Ref<boolean>}
+ */
 const loading = ref(false);
+
+/**
+ * Reactive variable to hold any error message received from the API call.
+ * @type {Ref<string>}
+ */
 const error = ref('');
-const completed = ref(false);
+
+/**
+ * Duration of the last completed request in milliseconds, or null before any request.
+ * @type {Ref<number | null>}
+ */
 const durationMs = ref<number | null>(null);
 
-const apiWarning = ref('');
-const fallbackNote = ref('');
-const fallbackWarning = ref('');
+// ── Additive computeds for PlaygroundLayout props ──────────────────────────
 
-// ── Computed helpers ───────────────────────────────────────────────────────
+/**
+ * Whether a non-empty result is currently held, used to drive the hasResult prop
+ * and the visibility of the download button.
+ */
+const hasResult = computed<boolean>(() => links.value.length > 0);
 
-/** True once a Map request has succeeded, even when it returns zero links. */
-const hasResult = computed<boolean>(() => completed.value);
-
-/** Plain-text URL list for the copy action. */
+/**
+ * The result as plain text, one URL per line, ready to be dropped in a .txt
+ * file or piped into another tool. Backs the "Copy URL list" action.
+ */
 const urlListText = computed<string>(() => urls.value.join('\n'));
 
-/** Status bar text: count on completion (including zero), 'Error' on failure. */
+/**
+ * Status bar text: URL count on success, 'Error' on failure, null while idle.
+ */
 const statusText = computed<string | null>(() => {
   if (error.value) return 'Error';
-  if (!completed.value) return null;
-  return `${urls.value.length} link${urls.value.length === 1 ? '' : 's'}`;
+  if (links.value.length > 0) return filterStatus.value;
+  return null;
 });
 
-/** Semantic status color. */
+/**
+ * Semantic status type that drives the status dot color in PlaygroundLayout.
+ */
 const statusType = computed<'success' | 'error' | 'idle'>(() => {
   if (error.value) return 'error';
-  if (completed.value) return 'success';
+  if (links.value.length > 0) return 'success';
   return 'idle';
 });
 
-/**
- * Single notice banner: always surfaces a successful fallback disclaimer or a
- * fallback failure reason, and appends any API warning so both remain visible
- * in one banner.
- */
-const notice = computed<string | null>(() => {
-  const parts: string[] = [];
-  if (fallbackNote.value) {
-    parts.push(fallbackNote.value);
-  } else if (fallbackWarning.value) {
-    parts.push(fallbackWarning.value);
-  }
-  if (apiWarning.value) {
-    parts.push(apiWarning.value);
-  }
-  return parts.length > 0 ? parts.join(' ') : null;
-});
-
-/** Whether the notice is a warning (yellow) or an info note (blue). */
-const noticeType = computed<'warning' | 'info'>(() => {
-  if (apiWarning.value || fallbackWarning.value) return 'warning';
-  return 'info';
-});
-
-/** True when a request completed successfully but produced no URLs. */
-const showZero = computed<boolean>(
-  () => completed.value && !loading.value && !error.value && urls.value.length === 0,
-);
-
-// ── Request handling ───────────────────────────────────────────────────────
+// ──────────────────────────────────────────────────────────────────────────
 
 /**
- * Submits the map request and, when applicable, runs a single scrape fallback
- * for empty map results.
+ * Handles the form submission event.
+ * Constructs the payload for the `mapUrls` API request based on user input,
+ * then calls the API to fetch mapped URLs. Manages loading and error states.
+ * @returns {Promise<void>} A promise that resolves when the API call is complete.
  */
 async function handleSubmit(): Promise<void> {
-  // Reset per-request state so stale results, errors, and warnings do not persist.
-  urls.value = [];
-  error.value = '';
-  completed.value = false;
-  apiWarning.value = '';
-  fallbackNote.value = '';
-  fallbackWarning.value = '';
-
   const payload = {
     url: baseUrl.value,
     search: search.value || undefined,
@@ -267,68 +352,32 @@ async function handleSubmit(): Promise<void> {
   };
 
   loading.value = true;
+  error.value = '';
+  selected.value = new Set();
+  filterQuery.value = '';
   const t0 = performance.now();
-
   try {
     const response = await api.mapping.mapUrls(payload);
-
-    // Mark completed immediately on a successful Map HTTP response.
-    completed.value = true;
-
-    const rawLinks = response.data.links;
-    urls.value = normalizeUrls(Array.isArray(rawLinks) ? rawLinks : [], baseUrl.value, {
-      includeSubdomains: includeSubdomains.value,
-      limit: limit.value,
+    links.value = response.data.links ?? [];
+    recordJob({
+      kind: 'map',
+      id: newLocalJobId(),
+      createdAt: new Date().toISOString(),
+      sourceUrl: baseUrl.value,
+      resultCount: links.value.length,
+      status: 'completed',
     });
-
-    apiWarning.value = typeof response.data.warning === 'string' ? response.data.warning : '';
-
-    // Single bounded fallback: only when map returned zero links, no search,
-    // sitemap is not "only", and formats/links is requested with onlyMainContent false.
-    if (urls.value.length === 0 && sitemapMode.value !== 'only' && !search.value) {
-      const scrapeTimeout = Math.min(
-        typeof timeout.value === 'number' && timeout.value > 0 ? timeout.value : 30000,
-        30000,
-      );
-
-      try {
-        const scrapeResponse = await api.scraping.scrapeAndExtractFromUrl({
-          url: baseUrl.value,
-          formats: ['links'],
-          onlyMainContent: false,
-          timeout: scrapeTimeout,
-        });
-
-        const rawScrapeLinks = scrapeResponse.data.data?.links;
-        const fallbackLinks = normalizeUrls(
-          Array.isArray(rawScrapeLinks) ? rawScrapeLinks : [],
-          baseUrl.value,
-          {
-            includeSubdomains: includeSubdomains.value,
-            limit: limit.value,
-          },
-        );
-
-        if (fallbackLinks.length > 0) {
-          urls.value = fallbackLinks;
-          fallbackNote.value = 'Homepage only, not full site.';
-        } else {
-          fallbackWarning.value =
-            'Homepage-only discovery returned no links; not a complete site map.';
-        }
-      } catch (scrapeErr: unknown) {
-        const message =
-          scrapeErr instanceof Error ? scrapeErr.message : 'Homepage-only discovery failed';
-        fallbackWarning.value = `${message}; not a complete site map.`;
-      }
-    }
-  } catch (err: unknown) {
-    error.value =
-      err instanceof Error
-        ? err.message
-        : 'Failed to map URLs. Please check the URL and try again.';
-    urls.value = [];
-    completed.value = false;
+  } catch (err) {
+    error.value = getErrorMessage(err, 'Failed to map URLs. Please check the URL and try again.');
+    links.value = [];
+    recordJob({
+      kind: 'map',
+      id: newLocalJobId(),
+      createdAt: new Date().toISOString(),
+      sourceUrl: baseUrl.value,
+      resultCount: null,
+      status: 'failed',
+    });
   } finally {
     durationMs.value = performance.now() - t0;
     loading.value = false;
@@ -336,92 +385,36 @@ async function handleSubmit(): Promise<void> {
 }
 
 /**
- * Normalizes discovered URLs: only http(s), filters to the base host (with
- * optional subdomain matching), treats www and non-www as the same canonical
- * host, removes duplicates, and caps the result count.
- *
- * @param rawLinks - Raw link values of unknown type from the API.
- * @param baseUrlStr - The base URL used to resolve relative links.
- * @param options - Normalization options.
- * @returns A deduplicated, capped array of normalized absolute URLs.
- */
-function normalizeUrls(
-  rawLinks: unknown[],
-  baseUrlStr: string,
-  options: { includeSubdomains?: boolean; limit?: number },
-): string[] {
-  let baseHost: string;
-  try {
-    baseHost = new URL(baseUrlStr).hostname.toLowerCase();
-  } catch {
-    return [];
-  }
-
-  const baseCanonical = baseHost.startsWith('www.') ? baseHost.slice(4) : baseHost;
-  const rawLimit = typeof options.limit === 'number' && options.limit > 0 ? options.limit : 30000;
-  const cap = Math.min(rawLimit, 30000);
-  const seen = new Set<string>();
-  const result: string[] = [];
-
-  for (const raw of rawLinks) {
-    if (typeof raw !== 'string' || raw.trim() === '') {
-      continue;
-    }
-
-    try {
-      const url = new URL(raw.trim(), baseUrlStr);
-      const protocol = url.protocol.toLowerCase();
-      if (protocol !== 'http:' && protocol !== 'https:') {
-        continue;
-      }
-
-      const host = url.hostname.toLowerCase();
-      const canonical = host.startsWith('www.') ? host.slice(4) : host;
-
-      const exactOrAlias = canonical === baseCanonical;
-      const subdomain = host.endsWith('.' + baseHost) || host.endsWith('.' + baseCanonical);
-      const hostnameMatch = exactOrAlias || (options.includeSubdomains === true && subdomain);
-
-      if (!hostnameMatch) {
-        continue;
-      }
-
-      const href = url.href;
-      if (seen.has(href)) {
-        continue;
-      }
-      seen.add(href);
-      result.push(href);
-
-      if (result.length >= cap) {
-        break;
-      }
-    } catch {
-      // Ignore malformed URLs.
-    }
-  }
-
-  return result;
-}
-
-/**
- * Downloads the URL list as a JSON file.
+ * Initiates the download of the found URLs as a JSON file.
+ * Creates a Blob from the `links` array and triggers a download via a temporary anchor element.
+ * The temporary link element is appended to the document body and then removed after the click
+ * to ensure compatibility across different browsers and to clean up the DOM.
+ * The Object URL is also revoked to free up resources.
+ * @returns {void}
  */
 function downloadJson(): void {
-  const blob = new Blob([JSON.stringify(urls.value, null, 2)], {
+  const blob = new Blob([JSON.stringify(links.value, null, 2)], {
     type: 'application/json',
   });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = 'urls.json';
-  document.body.appendChild(link);
+  document.body.appendChild(link); // Append to body to ensure it's clickable in all browsers
   link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(link.href);
+  document.body.removeChild(link); // Clean up the temporary element
+  URL.revokeObjectURL(link.href); // Release the object URL
 }
 </script>
 
 <style scoped>
+/* ---------------------------------------------------------------------------
+ * MapView — request pane form and result link list.
+ *
+ * Follows the Glass / Aurora design language: glassy inputs with violet focus
+ * halo, aurora-gradient primary buttons, and result rows that lift on hover.
+ * Old "fire" gradient and ember orange references are replaced with cool tokens.
+ * ------------------------------------------------------------------------- */
+
 /* ── Request pane form ───────────────────────────────────────────────────── */
 
 .map-form {
@@ -430,6 +423,7 @@ function downloadJson(): void {
   gap: 1rem;
 }
 
+/* Label + input stacked pair */
 .form-group {
   display: flex;
   flex-direction: column;
@@ -442,6 +436,7 @@ function downloadJson(): void {
   color: var(--color-text-soft);
 }
 
+/* Text / number / url inputs — translucent fill, violet focus halo. */
 .form-group input[type='url'],
 .form-group input[type='text'],
 .form-group input[type='number'],
@@ -450,6 +445,7 @@ function downloadJson(): void {
   font-size: 0.93rem;
   font-family: var(--font-sans);
   color: var(--color-text);
+  /* Semi-transparent so the aurora subtly tints the fields. */
   background: var(--color-background-soft);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -461,12 +457,14 @@ function downloadJson(): void {
     box-shadow var(--transition-fast);
 }
 
+/* Focus: violet border + soft violet halo ring (cool, not orange). */
 .form-group input:focus,
 .form-group select:focus {
   border-color: var(--violet-500);
   box-shadow: var(--shadow-ring);
 }
 
+/* Checkbox row — label and checkbox share a horizontal line. */
 .form-group--checkbox {
   flex-direction: row;
   align-items: center;
@@ -482,6 +480,8 @@ function downloadJson(): void {
   cursor: pointer;
 }
 
+/* Submit button — violet→cyan aurora gradient primary CTA.
+   Replaces the old fire gradient; glow is cool violet, not orange. */
 .submit-btn {
   display: inline-flex;
   align-items: center;
@@ -506,6 +506,7 @@ function downloadJson(): void {
 .submit-btn:hover:not(:disabled) {
   background: var(--gradient-violet-hover);
   transform: translateY(-1px);
+  /* Cool violet glow on hover instead of the old orange. */
   box-shadow: 0 10px 26px -6px rgba(124, 92, 255, 0.6);
 }
 
@@ -514,6 +515,7 @@ function downloadJson(): void {
   cursor: not-allowed;
 }
 
+/* Inline spinner inside the submit button while loading */
 .btn-spinner {
   width: 14px;
   height: 14px;
@@ -530,60 +532,9 @@ function downloadJson(): void {
   }
 }
 
-/* ── Response notices ────────────────────────────────────────────────────── */
-
-.notice-banner {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.65rem 0.9rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.88rem;
-  font-weight: 500;
-  margin-bottom: 0.75rem;
-}
-
-.notice-banner--info {
-  color: var(--hue-info);
-  background: var(--hue-info-soft);
-}
-
-.notice-banner--warning {
-  color: var(--hue-warning);
-  background: var(--hue-warning-soft);
-}
-
-.notice-banner svg {
-  flex-shrink: 0;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.zero-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.7rem;
-  text-align: center;
-  padding: 2rem;
-  color: var(--color-text-mute);
-}
-
-.zero-state svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.75;
-}
-
 /* ── Links tab ───────────────────────────────────────────────────────────── */
 
+/* Full-height scrollable list so long result sets don't overflow the pane */
 .links-pane {
   height: 100%;
   overflow-y: auto;
@@ -598,6 +549,8 @@ function downloadJson(): void {
   flex-direction: column;
 }
 
+/* Each URL row: text + action buttons side by side.
+   Hover-lift with a faint violet tint for the glass aesthetic. */
 .url-item {
   display: flex;
   align-items: center;
@@ -612,6 +565,7 @@ function downloadJson(): void {
 }
 
 .url-item:hover {
+  /* Subtle glass highlight on hover — keeps monospace URLs readable. */
   background: var(--glass-fill);
   border-color: var(--color-border-hover);
 }
@@ -620,8 +574,109 @@ function downloadJson(): void {
   border-bottom: none;
 }
 
-.url-text {
+.url-body {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.link-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-description {
+  font-size: 0.76rem;
+  color: var(--color-text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-box {
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.links-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0 1rem 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.filter-group label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-soft);
+}
+
+.filter-group input {
+  padding: 0.4rem 0.65rem;
+  font-size: 0.88rem;
+  font-family: var(--font-sans);
+  color: var(--color-text);
+  background: var(--color-background-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.filter-group input:focus {
+  border-color: var(--violet-500);
+  box-shadow: var(--shadow-ring);
+}
+
+.selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.selection-count {
+  font-size: 0.8rem;
+  color: var(--color-text-soft);
+  margin-right: auto;
+}
+
+.mini-btn {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-soft);
+  background: var(--color-background-mute);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.mini-btn:hover:not(:disabled) {
+  color: var(--brand-strong);
+  border-color: var(--violet-500);
+  background: var(--brand-soft);
+}
+
+.mini-btn:disabled,
+.download-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.url-text {
   min-width: 0;
   font-size: 0.84rem;
   font-family: var(--font-mono);
@@ -638,6 +693,7 @@ function downloadJson(): void {
   flex-shrink: 0;
 }
 
+/* "Open" external link — glass mini-button, violet accent on hover. */
 .open-link {
   display: inline-flex;
   align-items: center;
@@ -670,8 +726,9 @@ function downloadJson(): void {
   stroke-linejoin: round;
 }
 
-/* ── Download button ─────────────────────────────────────────────────────── */
+/* ── Download button (lives in #response-actions slot) ───────────────────── */
 
+/* Compact violet→cyan aurora button matching the submit-btn style. */
 .download-btn {
   padding: 0.35rem 0.8rem;
   font-size: 0.8rem;

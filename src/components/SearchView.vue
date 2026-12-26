@@ -16,7 +16,7 @@
   >
     <!-- REQUEST pane: form + submit button -->
     <template #request>
-      <form @submit.prevent="onSearch" class="search-form">
+      <form class="search-form" @submit.prevent="onSearch">
         <label for="query" class="field-label">Search Query</label>
         <input
           id="query"
@@ -27,67 +27,67 @@
           required
         />
 
-        <fieldset class="advanced-options">
-          <legend class="options-legend">Advanced Options</legend>
+        <OptionsDisclosure v-model:collapsed="advancedCollapsed" title="Advanced Options">
+          <div class="advanced-options">
+            <div class="field-row">
+              <span class="field-label">Sources</span>
+              <span class="source-flags">
+                <label class="checkbox-label">
+                  <input v-model="options.sources.web" type="checkbox" />
+                  Web
+                </label>
+                <label class="checkbox-label">
+                  <input v-model="options.sources.news" type="checkbox" />
+                  News
+                </label>
+                <label class="checkbox-label">
+                  <input v-model="options.sources.images" type="checkbox" />
+                  Images
+                </label>
+              </span>
+            </div>
 
-          <div class="field-row">
-            <span class="field-label">Sources</span>
-            <span class="source-flags">
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="options.sources.web" />
-                Web
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="options.sources.news" />
-                News
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="options.sources.images" />
-                Images
-              </label>
-            </span>
+            <label class="checkbox-label block">
+              <input v-model="options.includeMetadata" type="checkbox" />
+              Include metadata in results
+            </label>
+            <label class="checkbox-label block">
+              <input v-model="options.extractContent" type="checkbox" />
+              Enable content extraction
+            </label>
+
+            <label class="field-label" for="maxResults">Max results</label>
+            <input
+              id="maxResults"
+              v-model.number="options.maxResults"
+              type="number"
+              class="field-input field-input--short"
+              min="1"
+              max="100"
+            />
+
+            <label class="field-label" for="location">Location</label>
+            <input
+              id="location"
+              v-model="options.location"
+              type="text"
+              class="field-input"
+              placeholder="Paris, France"
+            />
+
+            <label class="field-label" for="tbs">Time range (tbs)</label>
+            <input id="tbs" v-model="options.tbs" type="text" class="field-input" />
+
+            <label class="field-label" for="timeout">Timeout (ms)</label>
+            <input
+              id="timeout"
+              v-model.number="options.timeout"
+              type="number"
+              class="field-input field-input--short"
+              min="0"
+            />
           </div>
-
-          <label class="checkbox-label block">
-            <input type="checkbox" v-model="options.includeMetadata" />
-            Include metadata in results
-          </label>
-          <label class="checkbox-label block">
-            <input type="checkbox" v-model="options.extractContent" />
-            Enable content extraction
-          </label>
-
-          <label class="field-label" for="maxResults">Max results</label>
-          <input
-            id="maxResults"
-            type="number"
-            class="field-input field-input--short"
-            v-model.number="options.maxResults"
-            min="1"
-            max="100"
-          />
-
-          <label class="field-label" for="location">Location</label>
-          <input
-            id="location"
-            type="text"
-            class="field-input"
-            v-model="options.location"
-            placeholder="Paris, France"
-          />
-
-          <label class="field-label" for="tbs">Time range (tbs)</label>
-          <input id="tbs" type="text" class="field-input" v-model="options.tbs" />
-
-          <label class="field-label" for="timeout">Timeout (ms)</label>
-          <input
-            id="timeout"
-            type="number"
-            class="field-input field-input--short"
-            v-model.number="options.timeout"
-            min="0"
-          />
-        </fieldset>
+        </OptionsDisclosure>
 
         <button type="submit" class="run-button" :disabled="loading">
           {{ loading ? 'Searching…' : 'Search' }}
@@ -127,9 +127,9 @@
           <p class="download-label">Download Results</p>
           <div class="download-buttons">
             <button
-              type="button"
               v-for="fmt in activeFormats"
               :key="fmt"
+              type="button"
               class="download-button"
               @click="handleDownload(fmt)"
             >
@@ -149,37 +149,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, inject, computed } from 'vue';
-import type { FirecrawlSearchApi } from '@/services/firecrawl';
+import { ref, computed } from 'vue';
+import { useApi } from '@/plugins/api';
+import { getErrorMessage } from '@/utils/errors';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import axios from 'axios';
 import PlaygroundLayout from './playground/PlaygroundLayout.vue';
 import CodeBlock from './playground/CodeBlock.vue';
-
-/**
- * Defines the structure for a single search result item.
- */
-interface SearchResult {
-  sourceType: 'web' | 'news' | 'images';
-  title: string;
-  url: string;
-  description?: string;
-  date?: string;
-  imageUrl?: string;
-  markdown?: string | null;
-  html?: string | null;
-  rawHtml?: string | null;
-  links?: string[];
-  screenshot?: string | null;
-  metadata?: {
-    title?: string;
-    description?: string;
-    sourceURL?: string;
-    statusCode?: number;
-    error?: string | null;
-  };
-}
+import OptionsDisclosure from './OptionsDisclosure.vue';
+import { toSearchResults, type SearchResult } from '@/utils/searchResults';
 
 /**
  * Defines the structure for the search options.
@@ -202,15 +181,15 @@ interface SearchOptions {
  * Injects the API client, specifically the search API.
  * Throws an error if the search API is not available.
  */
-const api = inject('api') as { search?: FirecrawlSearchApi } | undefined;
-if (!api?.search) {
-  throw new Error('Search API is not available');
-}
+const api = useApi();
 
 /**
  * Reactive reference for the search query input.
  */
 const query = ref('');
+
+/** Whether the advanced options group is folded. Open by default, as before. */
+const advancedCollapsed = ref(false);
 
 /**
  * Reactive reference for the search options, initialized with default values.
@@ -315,101 +294,13 @@ async function onSearch(): Promise<void> {
   try {
     const response = await api.search.search(payload);
     requestedFormats.value = payload.scrapeOptions?.formats ?? [];
-    results.value = [
-      ...(response.data.web || []).map((item) => normalizeResult({ ...item, sourceType: 'web' })),
-      ...(response.data.news || []).map((item) =>
-        normalizeResult({
-          ...item,
-          sourceType: 'news',
-          title: String(item.title || item.url || 'Untitled result'),
-          url: String(item.url || ''),
-          description: typeof item.snippet === 'string' ? item.snippet : undefined,
-          date: typeof item.date === 'string' ? item.date : undefined,
-          imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : undefined,
-        } as SearchResult),
-      ),
-      ...(response.data.images || []).map((item) =>
-        normalizeResult({
-          ...item,
-          sourceType: 'images',
-          title: String(item.title || item.url || 'Untitled image'),
-          url: String(item.url || ''),
-          imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : undefined,
-        } as SearchResult),
-      ),
-    ];
-  } catch (err: any) {
-    error.value = err?.message || 'Search request failed';
+    results.value = toSearchResults(response.data);
+  } catch (err) {
+    error.value = getErrorMessage(err, 'Search request failed');
   } finally {
     loading.value = false;
     durationMs.value = performance.now() - startTime;
   }
-}
-
-/**
- * Normalizes a search result item by fixing potential encoding issues in its string properties.
- * This ensures that displayed content is correctly rendered.
- *
- * @param item - The raw search result object received from the API.
- * @returns A new SearchResult object with string properties normalized.
- */
-function normalizeResult(item: SearchResult): SearchResult {
-  return {
-    ...item,
-    title: fixEncoding(item.title),
-    description: fixEncoding(item.description),
-    date: fixEncoding(item.date),
-    imageUrl: fixEncoding(item.imageUrl),
-    markdown: fixEncoding(item.markdown),
-    html: fixEncoding(item.html),
-    rawHtml: fixEncoding(item.rawHtml),
-    metadata: item.metadata
-      ? {
-          ...item.metadata,
-          title: fixEncoding(item.metadata.title),
-          description: fixEncoding(item.metadata.description),
-        }
-      : undefined,
-  };
-}
-
-/**
- * Attempts to fix potential character encoding issues in a given string,
- * specifically trying to convert from Latin-1 to UTF-8 if misencoded.
- * It handles null or undefined input gracefully.
- *
- * @param value - The string that might have encoding issues. Can be null or undefined.
- * @returns The decoded string if successful, or the original value if decoding fails or is not needed.
- *          Returns `undefined` if the input `value` is `null` or `undefined`.
- */
-function fixEncoding(value?: string | null): string | undefined {
-  if (value == null) {
-    return undefined;
-  }
-  try {
-    // Attempt to decode assuming it was originally UTF-8 but escaped as Latin-1
-    const decoded = decodeURIComponent(escape(value));
-    // Check for replacement character (U+FFFD) which indicates decoding failure
-    if (!decoded.includes('�')) {
-      return decoded;
-    }
-  } catch (e) {
-    // Log or handle decoding errors if necessary, but for now, ignore and try next method
-    console.warn('First decoding attempt failed:', e);
-  }
-  try {
-    // Attempt to decode as UTF-8 from a byte array representation
-    const bytes = Uint8Array.from([...value].map((c) => c.charCodeAt(0)));
-    const decoded = new TextDecoder('utf-8').decode(bytes);
-    if (!decoded.includes('�')) {
-      return decoded;
-    }
-  } catch (e) {
-    // Log or handle decoding errors if necessary, but for now, ignore
-    console.warn('Second decoding attempt failed:', e);
-  }
-  // If all decoding attempts fail, return the original value
-  return value;
 }
 
 /**
@@ -517,6 +408,8 @@ async function handleDownload(type: string): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+  /* The flex gap already spaces the options group. */
+  --disclosure-gap: 0;
 }
 
 .field-label {
@@ -556,27 +449,12 @@ async function handleDownload(type: string): Promise<void> {
   width: 6rem;
 }
 
-/* Advanced options fieldset — glass surface so aurora shows through. */
+/* Advanced option rows, stacked inside the disclosure card. */
 .advanced-options {
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-sm);
-  /* Frosted glass background for the options panel. */
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  padding: 0.75rem;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-}
-
-.options-legend {
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--color-text-mute);
-  padding: 0 0.25rem;
+  padding-bottom: 0.9rem;
 }
 
 .field-row {

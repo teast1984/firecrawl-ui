@@ -21,6 +21,9 @@ interface Capability {
 }
 
 /** Capabilities shown as a card grid. Icons mirror the HomeView launcher. */
+/** Build version, inlined by Vite (see src/config/version.ts). */
+const appVersion = __APP_VERSION__;
+
 const capabilities: Capability[] = [
   {
     title: 'Scrape',
@@ -54,7 +57,7 @@ const capabilities: Capability[] = [
   },
   {
     title: 'Extract',
-    desc: "Pull structured data across many URLs. The legacy /v2/extract endpoint is deprecated; prefer Scrape's JSON format.",
+    desc: 'Pull structured data from one or more URLs with a prompt or JSON schema, using the JSON format of /v2/scrape.',
     paths: [
       'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z',
       'M3.3 7 12 12l8.7-5',
@@ -122,6 +125,7 @@ const links: ExternalLink[] = [
          A <div> (not <header>) so the app's global header/nav styles don't apply. -->
     <div class="hero">
       <h1>Firecrawl UI</h1>
+      <p class="version">Version {{ appVersion }}</p>
       <p class="tagline">
         A fast, self-hostable interface for the Firecrawl API. Scrape, crawl, map, and extract the
         web from one place.
@@ -267,6 +271,13 @@ const links: ExternalLink[] = [
   margin: 0 auto;
   font-size: 1.05rem;
   line-height: 1.6;
+  color: var(--color-text-soft);
+}
+
+.version {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  font-family: var(--font-mono);
   color: var(--color-text-soft);
 }
 

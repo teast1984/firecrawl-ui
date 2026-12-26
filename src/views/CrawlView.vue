@@ -27,337 +27,267 @@
         </div>
 
         <!-- Crawler Options Section -->
-        <fieldset class="form-group options-fieldset">
-          <legend
-            class="collapsible-header"
-            @click="isCrawlerOptionsCollapsed = !isCrawlerOptionsCollapsed"
-          >
-            {{ crawlerOptionsArrow }} Crawler Options
-          </legend>
-          <div v-show="!isCrawlerOptionsCollapsed">
-            <div class="grid-layout">
-              <div class="form-group">
-                <label for="includes">Includes (Regex Patterns):</label>
-                <input
-                  id="includes"
-                  v-model="includesInput"
-                  type="text"
-                  placeholder="/blog/.*, /products/.*"
-                />
-                <div v-if="includesError" class="error-message">{{ includesError }}</div>
-                <small>Comma-separated regex patterns. Only matching URLs will be included.</small>
-              </div>
-              <div class="form-group">
-                <label for="excludes">Excludes (Regex Patterns):</label>
-                <input
-                  id="excludes"
-                  v-model="excludesInput"
-                  type="text"
-                  placeholder="/login, /private/.*"
-                />
-                <div v-if="excludesError" class="error-message">{{ excludesError }}</div>
-                <small>Comma-separated regex patterns to exclude URLs.</small>
-              </div>
-              <div class="form-group">
-                <label for="maxDepth">Max Depth:</label>
-                <input
-                  id="maxDepth"
-                  v-model.number="formData.crawlerOptions.maxDepth"
-                  type="number"
-                  min="1"
-                  placeholder="e.g. 3"
-                />
-                <small>Maximum depth relative to the base URL (path segments).</small>
-              </div>
-              <div class="form-group">
-                <label for="maxDiscoveryDepth">Max Discovery Depth:</label>
-                <input
-                  id="maxDiscoveryDepth"
-                  v-model.number="formData.crawlerOptions.maxDiscoveryDepth"
-                  type="number"
-                  min="1"
-                  placeholder="e.g. 2"
-                />
-                <small>Maximum depth based on discovery order.</small>
-              </div>
-              <div class="form-group">
-                <label for="limit">Page Limit:</label>
-                <input
-                  id="limit"
-                  v-model.number="formData.crawlerOptions.limit"
-                  type="number"
-                  min="1"
-                  placeholder="e.g. 100"
-                />
-                <small>Maximum number of pages to crawl (default: 10000).</small>
-              </div>
-              <div class="form-group">
-                <label for="delay">Delay (seconds):</label>
-                <input
-                  id="delay"
-                  v-model.number="formData.crawlerOptions.delay"
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  placeholder="e.g. 1.5"
-                />
-                <small>Delay between pages to respect rate limits.</small>
-              </div>
-              <div class="form-group">
-                <label for="maxConcurrency">Max Concurrency:</label>
-                <input
-                  id="maxConcurrency"
-                  v-model.number="formData.crawlerOptions.maxConcurrency"
-                  type="number"
-                  min="1"
-                  placeholder="e.g. 5"
-                />
-                <small>Maximum number of pages processed in parallel.</small>
-              </div>
-              <div class="form-group">
-                <label for="statusInterval">Status Check Interval (seconds):</label>
-                <input
-                  id="statusInterval"
-                  v-model.number="statusCheckInterval"
-                  type="number"
-                  min="1"
-                  placeholder="e.g. 5"
-                />
-                <small>Time between status checks.</small>
-              </div>
-            </div>
-            <div class="grid-layout">
-              <div class="form-group">
-                <label for="sitemapMode">Sitemap Mode:</label>
-                <select id="sitemapMode" v-model="formData.crawlerOptions.sitemap">
-                  <option value="include">Include sitemap</option>
-                  <option value="skip">Skip sitemap</option>
-                  <option value="only">Only sitemap URLs</option>
-                </select>
-              </div>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.crawlerOptions.ignoreQueryParameters" />
-                Ignore Query Parameters
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.crawlerOptions.allowExternalLinks" />
-                Allow External Links
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.crawlerOptions.allowSubdomains" />
-                Allow Subdomains
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="formData.crawlerOptions.navigateBacklinks" />
-                Navigate Backlinks
-              </label>
-            </div>
-          </div>
-        </fieldset>
-
-        <!-- Scrape Options Section -->
-        <fieldset class="form-group options-fieldset">
-          <legend
-            class="collapsible-header"
-            @click="isScrapeOptionsCollapsed = !isScrapeOptionsCollapsed"
-          >
-            {{ scrapeOptionsArrow }} Scrape Options
-          </legend>
-          <div v-show="!isScrapeOptionsCollapsed">
+        <OptionsDisclosure v-model:collapsed="isCrawlerOptionsCollapsed" title="Crawler Options">
+          <div class="grid-layout">
             <div class="form-group">
-              <label for="formats">Output Formats:</label>
-              <select id="formats" v-model="formData.scrapeOptions.formats" multiple>
-                <option value="markdown">Markdown</option>
-                <option value="html">HTML</option>
-                <option value="rawHtml">Raw HTML</option>
-                <option value="links">Links</option>
-                <option value="images">Images</option>
-                <option value="summary">Summary †</option>
-                <option value="screenshot">Screenshot (Viewport)</option>
-                <option value="screenshot@fullPage">Screenshot (Full Page)</option>
-                <option value="json">JSON †</option>
-                <option value="attributes">Attributes</option>
-                <option value="branding">Branding *</option>
-                <option value="changeTracking">Change Tracking *</option>
-              </select>
-              <small>Select one or more formats.</small>
-            </div>
-            <label class="checkbox-label">
-              <input type="checkbox" v-model="formData.scrapeOptions.onlyMainContent" />
-              Only Main Content (exclude headers, footers, etc.)
-            </label>
-            <div class="form-group">
-              <label for="includeTags">Include Tags (CSS Selectors):</label>
+              <label for="includes">Includes (Regex Patterns):</label>
               <input
-                id="includeTags"
-                v-model="includeTagsInput"
+                id="includes"
+                v-model="includesInput"
                 type="text"
-                placeholder="article, .main-content"
-                @blur="parseIncludeTags"
+                placeholder="/blog/.*, /products/.*"
               />
-              <small
-                >Comma-separated CSS selectors. Only content within these tags will be
-                included.</small
-              >
+              <div v-if="includesError" class="error-message">{{ includesError }}</div>
+              <small>Comma-separated regex patterns. Only matching URLs will be included.</small>
             </div>
             <div class="form-group">
-              <label for="excludeTags">Exclude Tags (CSS Selectors):</label>
+              <label for="excludes">Excludes (Regex Patterns):</label>
               <input
-                id="excludeTags"
-                v-model="excludeTagsInput"
+                id="excludes"
+                v-model="excludesInput"
                 type="text"
-                placeholder="footer, .sidebar"
-                @blur="parseExcludeTags"
+                placeholder="/login, /private/.*"
               />
-              <small>Comma-separated CSS selectors to exclude content within these tags.</small>
+              <div v-if="excludesError" class="error-message">{{ excludesError }}</div>
+              <small>Comma-separated regex patterns to exclude URLs.</small>
             </div>
             <div class="form-group">
-              <label for="timeout">Timeout (ms):</label>
+              <label for="maxDepth">Max Depth:</label>
               <input
-                id="timeout"
-                v-model.number="formData.scrapeOptions.timeout"
+                id="maxDepth"
+                v-model.number="formData.crawlerOptions.maxDepth"
+                type="number"
+                min="1"
+                placeholder="e.g. 3"
+              />
+              <small>Maximum depth relative to the base URL (path segments).</small>
+            </div>
+            <div class="form-group">
+              <label for="maxDiscoveryDepth">Max Discovery Depth:</label>
+              <input
+                id="maxDiscoveryDepth"
+                v-model.number="formData.crawlerOptions.maxDiscoveryDepth"
+                type="number"
+                min="1"
+                placeholder="e.g. 2"
+              />
+              <small>Maximum depth based on discovery order.</small>
+            </div>
+            <div class="form-group">
+              <label for="limit">Page Limit:</label>
+              <input
+                id="limit"
+                v-model.number="formData.crawlerOptions.limit"
+                type="number"
+                min="1"
+                placeholder="e.g. 100"
+              />
+              <small>Maximum number of pages to crawl (default: 10000).</small>
+            </div>
+            <div class="form-group">
+              <label for="delay">Delay (seconds):</label>
+              <input
+                id="delay"
+                v-model.number="formData.crawlerOptions.delay"
                 type="number"
                 min="0"
+                step="0.1"
+                placeholder="e.g. 1.5"
               />
+              <small>Delay between pages to respect rate limits.</small>
             </div>
-            <label class="checkbox-label">
-              <input type="checkbox" v-model="formData.scrapeOptions.skipTlsVerification" />
-              Skip TLS Verification
-            </label>
-            <label class="checkbox-label">
-              <input type="checkbox" v-model="formData.scrapeOptions.blockAds" />
-              Block Ads
-            </label>
             <div class="form-group">
-              <label for="proxy">Proxy *:</label>
-              <select id="proxy" v-model="formData.scrapeOptions.proxy">
-                <option value="">Default</option>
-                <option value="auto">Auto</option>
-                <option value="basic">Basic</option>
-                <option value="stealth">Stealth</option>
-                <option value="enhanced">Enhanced</option>
+              <label for="maxConcurrency">Max Concurrency:</label>
+              <input
+                id="maxConcurrency"
+                v-model.number="formData.crawlerOptions.maxConcurrency"
+                type="number"
+                min="1"
+                placeholder="e.g. 5"
+              />
+              <small>Maximum number of pages processed in parallel.</small>
+            </div>
+            <div class="form-group">
+              <label for="statusInterval">Status Check Interval (seconds):</label>
+              <input
+                id="statusInterval"
+                v-model.number="statusCheckInterval"
+                type="number"
+                min="1"
+                placeholder="e.g. 5"
+              />
+              <small>Time between status checks.</small>
+            </div>
+          </div>
+          <div class="grid-layout">
+            <div class="form-group">
+              <label for="sitemapMode">Sitemap Mode:</label>
+              <select id="sitemapMode" v-model="formData.crawlerOptions.sitemap">
+                <option value="include">Include sitemap</option>
+                <option value="skip">Skip sitemap</option>
+                <option value="only">Only sitemap URLs</option>
               </select>
             </div>
-            <div class="form-group">
-              <label for="locationCountry">Location Country *:</label>
-              <input
-                id="locationCountry"
-                v-model="formData.scrapeOptions.location.country"
-                type="text"
-                placeholder="US"
-              />
-            </div>
-            <div class="form-group">
-              <label for="locationLanguages">Location Languages *:</label>
-              <input
-                id="locationLanguages"
-                v-model="locationLanguagesInput"
-                type="text"
-                placeholder="en-US, fr"
-                @blur="parseLocationLanguages"
-              />
-            </div>
-            <div class="form-group">
-              <label for="jsonSchema">JSON Options Schema (JSON) †:</label>
-              <textarea id="jsonSchema" v-model="jsonOptionsSchemaInput"></textarea>
-              <div v-if="jsonOptionsSchemaError" class="error-message">
-                {{ jsonOptionsSchemaError }}
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="jsonSystemPrompt">JSON System Prompt †:</label>
-              <textarea
-                id="jsonSystemPrompt"
-                v-model="formData.scrapeOptions.jsonOptions.systemPrompt"
-              ></textarea>
-            </div>
-            <div class="form-group">
-              <label for="jsonPrompt">JSON Prompt †:</label>
-              <textarea
-                id="jsonPrompt"
-                v-model="formData.scrapeOptions.jsonOptions.prompt"
-              ></textarea>
-            </div>
-            <div class="form-group">
-              <label for="changeModes">Change Tracking Modes *:</label>
-              <input
-                id="changeModes"
-                v-model="changeTrackingModesInput"
-                type="text"
-                placeholder="git-diff, json"
-                @blur="parseChangeTrackingModes"
-              />
-            </div>
-            <div class="form-group">
-              <label for="changeSchema">Change Tracking Schema (JSON) *:</label>
-              <textarea id="changeSchema" v-model="changeTrackingSchemaInput"></textarea>
-              <div v-if="changeTrackingSchemaError" class="error-message">
-                {{ changeTrackingSchemaError }}
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="changePrompt">Change Tracking Prompt *:</label>
-              <textarea
-                id="changePrompt"
-                v-model="formData.scrapeOptions.changeTrackingOptions.prompt"
-              ></textarea>
+            <label class="checkbox-label">
+              <input v-model="formData.crawlerOptions.ignoreQueryParameters" type="checkbox" />
+              Ignore Query Parameters
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.crawlerOptions.allowExternalLinks" type="checkbox" />
+              Allow External Links
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.crawlerOptions.allowSubdomains" type="checkbox" />
+              Allow Subdomains
+            </label>
+            <label class="checkbox-label">
+              <input v-model="formData.crawlerOptions.crawlEntireDomain" type="checkbox" />
+              Crawl Entire Domain (follow sibling and parent links)
+            </label>
+          </div>
+        </OptionsDisclosure>
+
+        <!-- Scrape Options Section -->
+        <OptionsDisclosure v-model:collapsed="isScrapeOptionsCollapsed" title="Scrape Options">
+          <ScrapeOptionsForm v-model="scrapeOptionsForm" :format-options="formatOptions" />
+          <div class="form-group">
+            <label for="timeout">Timeout (ms):</label>
+            <input
+              id="timeout"
+              v-model.number="formData.scrapeOptions.timeout"
+              type="number"
+              min="1000"
+              max="300000"
+              placeholder="60000"
+            />
+            <small>Per-page timeout, 1000 to 300000 (server default: 60000).</small>
+          </div>
+          <label class="checkbox-label">
+            <input v-model="formData.scrapeOptions.skipTlsVerification" type="checkbox" />
+            Skip TLS Verification
+          </label>
+          <label class="checkbox-label">
+            <input v-model="formData.scrapeOptions.blockAds" type="checkbox" />
+            Block Ads
+          </label>
+          <div class="form-group">
+            <label for="proxy">Proxy *:</label>
+            <select id="proxy" v-model="formData.scrapeOptions.proxy">
+              <option value="">Default</option>
+              <option value="auto">Auto</option>
+              <option value="basic">Basic</option>
+              <option value="stealth">Stealth</option>
+              <option value="enhanced">Enhanced</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="locationCountry">Location Country *:</label>
+            <input
+              id="locationCountry"
+              v-model="formData.scrapeOptions.location.country"
+              type="text"
+              maxlength="2"
+              placeholder="US"
+            />
+            <div v-if="locationCountryError" class="error-message">
+              {{ locationCountryError }}
             </div>
           </div>
-        </fieldset>
+          <div class="form-group">
+            <label for="locationLanguages">Location Languages *:</label>
+            <input
+              id="locationLanguages"
+              v-model="locationLanguagesInput"
+              type="text"
+              placeholder="en-US, fr"
+              @blur="parseLocationLanguages"
+            />
+          </div>
+          <div class="form-group">
+            <label for="jsonSchema">JSON Options Schema (JSON) †:</label>
+            <textarea id="jsonSchema" v-model="jsonOptionsSchemaInput"></textarea>
+            <div v-if="jsonOptionsSchemaError" class="error-message">
+              {{ jsonOptionsSchemaError }}
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="jsonPrompt">JSON Prompt †:</label>
+            <textarea
+              id="jsonPrompt"
+              v-model="formData.scrapeOptions.jsonOptions.prompt"
+            ></textarea>
+          </div>
+          <div class="form-group">
+            <label for="changeModes">Change Tracking Modes *:</label>
+            <input
+              id="changeModes"
+              v-model="changeTrackingModesInput"
+              type="text"
+              placeholder="git-diff, json"
+              @blur="parseChangeTrackingModes"
+            />
+          </div>
+          <div class="form-group">
+            <label for="changeSchema">Change Tracking Schema (JSON) *:</label>
+            <textarea id="changeSchema" v-model="changeTrackingSchemaInput"></textarea>
+            <div v-if="changeTrackingSchemaError" class="error-message">
+              {{ changeTrackingSchemaError }}
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="changePrompt">Change Tracking Prompt *:</label>
+            <textarea
+              id="changePrompt"
+              v-model="formData.scrapeOptions.changeTrackingOptions.prompt"
+            ></textarea>
+          </div>
+        </OptionsDisclosure>
 
         <!-- Webhook Options Section -->
-        <fieldset class="form-group options-fieldset">
-          <legend
-            class="collapsible-header"
-            @click="isWebhookOptionsCollapsed = !isWebhookOptionsCollapsed"
-          >
-            {{ webhookOptionsArrow }} Webhook Options (Optional)
-          </legend>
-          <div v-show="!isWebhookOptionsCollapsed">
-            <div class="grid-layout">
-              <div class="form-group">
-                <label for="webhookUrl">Webhook URL:</label>
-                <input
-                  id="webhookUrl"
-                  v-model="formData.webhookOptions.url"
-                  type="text"
-                  placeholder="https://your-service.com/webhook"
-                />
-              </div>
-              <div class="form-group">
-                <label for="webhookHeaders">Webhook Headers (JSON):</label>
-                <textarea
-                  id="webhookHeaders"
-                  v-model="webhookHeadersInput"
-                  placeholder='{"Authorization": "token"}'
-                ></textarea>
-                <div v-if="webhookHeadersError" class="error-message">
-                  {{ webhookHeadersError }}
-                </div>
-              </div>
-              <div class="form-group">
-                <label for="webhookMetadata">Webhook Metadata (JSON):</label>
-                <textarea
-                  id="webhookMetadata"
-                  v-model="webhookMetadataInput"
-                  placeholder='{"source": "ui"}'
-                ></textarea>
-                <div v-if="webhookMetadataError" class="error-message">
-                  {{ webhookMetadataError }}
-                </div>
-              </div>
-              <div class="form-group">
-                <label for="webhookEvents">Webhook Events:</label>
-                <select id="webhookEvents" v-model="formData.webhookOptions.events" multiple>
-                  <option value="completed">Completed</option>
-                  <option value="page">Page</option>
-                  <option value="failed">Failed</option>
-                  <option value="started">Started</option>
-                </select>
+        <OptionsDisclosure
+          v-model:collapsed="isWebhookOptionsCollapsed"
+          title="Webhook Options (Optional)"
+        >
+          <div class="grid-layout">
+            <div class="form-group">
+              <label for="webhookUrl">Webhook URL:</label>
+              <input
+                id="webhookUrl"
+                v-model="formData.webhookOptions.url"
+                type="text"
+                placeholder="https://your-service.com/webhook"
+              />
+            </div>
+            <div class="form-group">
+              <label for="webhookHeaders">Webhook Headers (JSON):</label>
+              <textarea
+                id="webhookHeaders"
+                v-model="webhookHeadersInput"
+                placeholder='{"Authorization": "token"}'
+              ></textarea>
+              <div v-if="webhookHeadersError" class="error-message">
+                {{ webhookHeadersError }}
               </div>
             </div>
+            <div class="form-group">
+              <label for="webhookMetadata">Webhook Metadata (JSON):</label>
+              <textarea
+                id="webhookMetadata"
+                v-model="webhookMetadataInput"
+                placeholder='{"source": "ui"}'
+              ></textarea>
+              <div v-if="webhookMetadataError" class="error-message">
+                {{ webhookMetadataError }}
+              </div>
+            </div>
+            <ChipMultiSelect
+              :model-value="formData.webhookOptions.events ?? []"
+              legend="Webhook Events"
+              :options="webhookEventOptions"
+              @update:model-value="formData.webhookOptions.events = $event"
+            />
           </div>
-        </fieldset>
+        </OptionsDisclosure>
 
         <p class="api-note">
           * Available only on the official Firecrawl cloud API. These options may be ignored or
@@ -441,7 +371,7 @@
           <h2>Download Results</h2>
           <div class="download-buttons">
             <label class="checkbox-label">
-              <input type="checkbox" v-model="useSubfolders" />
+              <input v-model="useSubfolders" type="checkbox" />
               Use subfolders
             </label>
             <template v-for="fmt in activeFormats" :key="fmt">
@@ -449,8 +379,8 @@
                 Download {{ fmt }} Archive
               </button>
               <button
-                type="button"
                 v-if="fmt === 'markdown'"
+                type="button"
                 class="download-button"
                 @click="handleDownloadCompiledMarkdown()"
               >
@@ -485,7 +415,7 @@
             <h3>Download Results</h3>
             <div class="download-buttons">
               <label class="checkbox-label">
-                <input type="checkbox" v-model="useSubfolders" />
+                <input v-model="useSubfolders" type="checkbox" />
                 Use subfolders
               </label>
               <template v-for="fmt in selectedFormats" :key="fmt">
@@ -497,8 +427,8 @@
                   Download {{ fmt }} Archive
                 </button>
                 <button
-                  type="button"
                   v-if="fmt === 'markdown'"
+                  type="button"
                   class="download-button"
                   @click="handleDownloadCompiledMarkdown(selectedCrawl.id)"
                 >
@@ -581,21 +511,36 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, inject, onMounted, onUnmounted, computed, watch } from 'vue';
+import { defineComponent, ref, onMounted, computed, watch } from 'vue';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import axios from 'axios';
 import { useRouter, useRoute } from 'vue-router';
 import PlaygroundLayout from '../components/playground/PlaygroundLayout.vue';
 import CodeBlock from '../components/playground/CodeBlock.vue';
+import ScrapeOptionsForm from '@/components/ScrapeOptionsForm.vue';
+import OptionsDisclosure from '@/components/OptionsDisclosure.vue';
+import ChipMultiSelect, { type ChipOption } from '@/components/ChipMultiSelect.vue';
+import { type ActiveCrawl, type CrawlError } from '../services/firecrawl';
+import { useApi } from '../plugins/api';
+import { describeRequestError, getErrorMessage, isUnauthorized } from '@/utils/errors';
+import { checkCountryCode } from '@/utils/formValidation';
+import { buildCompiledMarkdown } from '@/utils/jobExport';
+import { isTerminalStatus } from '@/utils/polling';
+import { loadJobHistory, recordJob, updateJob } from '@/utils/jobHistory';
 import {
-  type ActiveCrawl,
-  type CrawlError,
-  type FirecrawlCrawlingApi,
-  type FirecrawlExtractionApi,
-  type FirecrawlMappingApi,
-  type FirecrawlScrapingApi,
-} from '../services/firecrawl';
+  clearCrawlHistory,
+  loadCrawlHistory,
+  sanitizeCrawlHistoryItem,
+  saveCrawlHistory,
+  type CrawlHistoryItem,
+} from '@/utils/crawlHistory';
+import { useJobPoller, useKeyedJobPoller } from '@/composables/useJobPoller';
+import {
+  CRAWL_FORMAT_OPTIONS,
+  splitCommaList,
+  type ScrapeOptionsFormValue,
+} from '@/utils/scrapeOptions';
 
 /**
  * Interface for Crawler Options section of the form.
@@ -606,14 +551,13 @@ interface CrawlerOptions {
   maxDepth?: number;
   maxDiscoveryDepth?: number;
   sitemap?: 'include' | 'skip' | 'only';
-  ignoreSitemap?: boolean;
   ignoreQueryParameters?: boolean;
   limit?: number;
   delay?: number;
   maxConcurrency?: number;
   allowExternalLinks?: boolean;
   allowSubdomains?: boolean;
-  navigateBacklinks?: boolean;
+  crawlEntireDomain?: boolean;
 }
 
 /**
@@ -629,21 +573,20 @@ interface ScrapeOptions {
   waitFor?: number;
   mobile?: boolean;
   removeBase64Images?: boolean;
-  actions?: any[]; // Based on OpenAPI, actions is an array of Action objects
+  actions?: Record<string, unknown>[];
   skipTlsVerification?: boolean;
   timeout?: number;
-  jsonOptions?: {
+  jsonOptions: {
     schema?: object;
-    systemPrompt?: string;
     prompt?: string;
   };
-  location?: {
+  location: {
     country?: string;
     languages?: string[];
   };
   blockAds?: boolean;
   proxy?: string;
-  changeTrackingOptions?: {
+  changeTrackingOptions: {
     modes?: string[];
     schema?: object;
     prompt?: string;
@@ -656,8 +599,24 @@ interface ScrapeOptions {
 interface WebhookOptions {
   url?: string;
   headers?: Record<string, string>;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
   events?: string[];
+}
+
+/**
+ * A page returned by the crawl status endpoint, as consumed by the downloads.
+ */
+interface CrawlPage {
+  url?: string;
+  markdown?: string;
+  html?: string;
+  rawHtml?: string;
+  links?: string[];
+  screenshot?: string;
+  llm_extraction?: unknown;
+  changeTracking?: unknown;
+  metadata?: { title?: string; sourceURL?: string; [key: string]: unknown };
+  [key: string]: unknown;
 }
 
 /**
@@ -670,6 +629,14 @@ interface FormData {
   webhookOptions: WebhookOptions;
 }
 
+/** Events a crawl webhook can subscribe to. */
+const WEBHOOK_EVENT_OPTIONS: readonly ChipOption[] = [
+  { value: 'completed', label: 'Completed' },
+  { value: 'page', label: 'Page' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'started', label: 'Started' },
+];
+
 /**
  * Component allowing users to configure and run crawl jobs.
  *
@@ -677,17 +644,17 @@ interface FormData {
  */
 export default defineComponent({
   name: 'CrawlView',
-  components: { PlaygroundLayout, CodeBlock },
+  components: {
+    PlaygroundLayout,
+    CodeBlock,
+    ScrapeOptionsForm,
+    OptionsDisclosure,
+    ChipMultiSelect,
+  },
   setup() {
     const router = useRouter();
     const route = useRoute();
-    // Define the type of the injected api object based on the structure provided in src/plugins/api.ts
-    const api = inject('api') as {
-      crawling: FirecrawlCrawlingApi;
-      extraction: FirecrawlExtractionApi;
-      mapping: FirecrawlMappingApi;
-      scraping: FirecrawlScrapingApi;
-    };
+    const api = useApi();
 
     // Reactive form data with explicit defaults to avoid undefined values.
     // Use undefined where appropriate to satisfy TypeScript types.
@@ -699,14 +666,13 @@ export default defineComponent({
         maxDepth: undefined,
         maxDiscoveryDepth: undefined,
         sitemap: 'include',
-        ignoreSitemap: false,
         ignoreQueryParameters: false,
         limit: undefined,
         delay: undefined,
         maxConcurrency: undefined,
         allowExternalLinks: false,
         allowSubdomains: false,
-        navigateBacklinks: false,
+        crawlEntireDomain: false,
       },
       scrapeOptions: {
         formats: ['markdown'],
@@ -759,6 +725,10 @@ export default defineComponent({
     const webhookHeadersError = ref('');
     const webhookMetadataError = ref('');
     const jsonOptionsSchemaError = ref('');
+    /** Validation message for the location country field, empty when valid. */
+    const locationCountryError = computed(
+      () => checkCountryCode(formData.value.scrapeOptions.location?.country).error ?? '',
+    );
     const changeTrackingSchemaError = ref('');
 
     // State for collapsible sections
@@ -767,10 +737,6 @@ export default defineComponent({
     const isWebhookOptionsCollapsed = ref(true);
     const useSubfolders = ref(false);
     const statusCheckInterval = ref(3);
-
-    const crawlerOptionsArrow = computed(() => (isCrawlerOptionsCollapsed.value ? '▶' : '▼'));
-    const scrapeOptionsArrow = computed(() => (isScrapeOptionsCollapsed.value ? '▶' : '▼'));
-    const webhookOptionsArrow = computed(() => (isWebhookOptionsCollapsed.value ? '▶' : '▼'));
 
     /**
      * Parses and validates regex patterns from the includes input.
@@ -784,7 +750,7 @@ export default defineComponent({
       for (const pattern of patterns) {
         try {
           new RegExp(pattern);
-        } catch (e: any) {
+        } catch {
           includesError.value = `Invalid regex pattern: ${pattern}`;
           return;
         }
@@ -805,7 +771,7 @@ export default defineComponent({
       for (const pattern of patterns) {
         try {
           new RegExp(pattern);
-        } catch (e: any) {
+        } catch {
           excludesError.value = `Invalid regex pattern: ${pattern}`;
           return;
         }
@@ -819,10 +785,7 @@ export default defineComponent({
      * and updates the formData.scrapeOptions.includeTags array.
      */
     const parseIncludeTags = () => {
-      formData.value.scrapeOptions.includeTags = includeTagsInput.value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+      formData.value.scrapeOptions.includeTags = splitCommaList(includeTagsInput.value);
     };
 
     /**
@@ -830,11 +793,28 @@ export default defineComponent({
      * and updates the formData.scrapeOptions.excludeTags array.
      */
     const parseExcludeTags = () => {
-      formData.value.scrapeOptions.excludeTags = excludeTagsInput.value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+      formData.value.scrapeOptions.excludeTags = splitCommaList(excludeTagsInput.value);
     };
+
+    /**
+     * The shared scrape options form bound to this view's state: formats and
+     * main-content toggle live in formData, tag filters in their text inputs
+     * (parsed into formData on submit, as before).
+     */
+    const scrapeOptionsForm = computed<ScrapeOptionsFormValue>({
+      get: () => ({
+        formats: formData.value.scrapeOptions.formats,
+        onlyMainContent: formData.value.scrapeOptions.onlyMainContent ?? true,
+        includeTags: includeTagsInput.value,
+        excludeTags: excludeTagsInput.value,
+      }),
+      set: (value) => {
+        formData.value.scrapeOptions.formats = value.formats;
+        formData.value.scrapeOptions.onlyMainContent = value.onlyMainContent;
+        includeTagsInput.value = value.includeTags;
+        excludeTagsInput.value = value.excludeTags;
+      },
+    });
 
     /**
      * Parses the webhookHeadersInput string as JSON and updates
@@ -846,8 +826,8 @@ export default defineComponent({
           ? JSON.parse(webhookHeadersInput.value)
           : {};
         webhookHeadersError.value = '';
-      } catch (e: any) {
-        webhookHeadersError.value = `Invalid JSON: ${e.message}`;
+      } catch (e) {
+        webhookHeadersError.value = `Invalid JSON: ${getErrorMessage(e)}`;
       }
     };
 
@@ -861,8 +841,8 @@ export default defineComponent({
           ? JSON.parse(webhookMetadataInput.value)
           : {};
         webhookMetadataError.value = '';
-      } catch (e: any) {
-        webhookMetadataError.value = `Invalid JSON: ${e.message}`;
+      } catch (e) {
+        webhookMetadataError.value = `Invalid JSON: ${getErrorMessage(e)}`;
       }
     };
 
@@ -889,8 +869,8 @@ export default defineComponent({
           ? JSON.parse(jsonOptionsSchemaInput.value)
           : undefined;
         jsonOptionsSchemaError.value = '';
-      } catch (e: any) {
-        jsonOptionsSchemaError.value = `Invalid JSON: ${e.message}`;
+      } catch (e) {
+        jsonOptionsSchemaError.value = `Invalid JSON: ${getErrorMessage(e)}`;
       }
     };
 
@@ -906,8 +886,8 @@ export default defineComponent({
           ? JSON.parse(changeTrackingSchemaInput.value)
           : undefined;
         changeTrackingSchemaError.value = '';
-      } catch (e: any) {
-        changeTrackingSchemaError.value = `Invalid JSON: ${e.message}`;
+      } catch (e) {
+        changeTrackingSchemaError.value = `Invalid JSON: ${getErrorMessage(e)}`;
       }
     };
 
@@ -941,9 +921,9 @@ export default defineComponent({
     const totalPages = ref(0);
     const crawlStatus = ref<string | undefined>('');
     const error = ref('');
-    const result = ref<any>(null);
+    const result = ref<{ id: string; url: string } | null>(null);
     const currentCrawlId = ref<string | null>(null);
-    const crawlHistory = ref<any[]>([]); // Initialize with empty array
+    const crawlHistory = ref<CrawlHistoryItem[]>([]); // Initialize with empty array
 
     // Duration (ms) of the crawl-submission request, surfaced in the playground status bar.
     const durationMs = ref<number | null>(null);
@@ -964,9 +944,6 @@ export default defineComponent({
     const activeCrawls = ref<ActiveCrawl[]>([]);
     const activeCrawlsError = ref('');
 
-    // LocalStorage key for crawl history
-    const HISTORY_STORAGE_KEY = 'crawlHistory';
-
     // Computed property to get the selected crawl details
     const selectedCrawl = computed(() => {
       return crawlHistory.value.find((crawl) => crawl.id === selectedCrawlId.value);
@@ -978,8 +955,9 @@ export default defineComponent({
      * @returns {string[]} An array of active formats.
      */
     const activeFormats = computed((): string[] => {
-      if (result.value && result.value.id) {
-        const historyItem = crawlHistory.value.find((c) => c.id === result.value.id);
+      const jobId = result.value?.id;
+      if (jobId) {
+        const historyItem = crawlHistory.value.find((c) => c.id === jobId);
         return historyItem?.scrapeOptions?.formats || [];
       }
       return [];
@@ -1050,23 +1028,21 @@ export default defineComponent({
     });
 
     /**
-     * Save the current crawl history to LocalStorage.
+     * Save the current crawl history to LocalStorage. Entries are sanitized on
+     * write, so webhook options, request headers and actions never persist.
      */
     const saveHistory = () => {
-      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(crawlHistory.value));
+      saveCrawlHistory(crawlHistory.value);
     };
 
     /**
      * Clear the crawl history and remove the stored data.
      */
     const clearHistory = () => {
-      for (const id in historyIntervalIds) {
-        clearInterval(historyIntervalIds[id]);
-        delete historyIntervalIds[id];
-      }
+      stopAllHistoryPolling();
       crawlHistory.value = [];
       selectedCrawlId.value = null;
-      localStorage.removeItem(HISTORY_STORAGE_KEY);
+      clearCrawlHistory();
     };
 
     /**
@@ -1081,13 +1057,12 @@ export default defineComponent({
 
       try {
         // Fetch files for the selected crawl via the API
-        const response = await api.crawling.getCrawlStatus(id);
+        const pages = await fetchAllCrawlData(id);
         simulatedFiles.value =
-          response.data.data?.map((page: any, index: number) => {
+          pages.map((page, index) => {
             const base = sanitizeFilename(page.metadata?.sourceURL || page.url || index.toString());
             return `${index.toString().padStart(3, '0')}-${base}`;
           }) || [];
-        console.log(`Fetched files for crawl ID: ${id}`, response.data);
 
         // Sync text inputs with values from the selected crawl if available
         const crawl = crawlHistory.value.find((c) => c.id === id);
@@ -1108,28 +1083,20 @@ export default defineComponent({
           changeTrackingModesInput.value =
             crawl.scrapeOptions.changeTrackingOptions?.modes?.join(', ') || '';
         }
-      } catch (err: any) {
+      } catch (err) {
         console.error(`Error fetching crawl files for ID ${id}:`, err);
-        error.value = `Failed to fetch crawl files for ID ${id}. ${err.message || err}`;
+        error.value = `Failed to fetch crawl files for ID ${id}. ${getErrorMessage(err)}`;
       }
     };
 
     /**
      * Retrieve all pages for a crawl job, following pagination if necessary.
      * @param {string} jobId - The crawl job identifier.
-     * @returns {Promise<any[]>} A promise that resolves to an array of page data objects.
+     * @returns {Promise<CrawlPage[]>} A promise that resolves to an array of page data objects.
      */
-    const fetchAllCrawlData = async (jobId: string): Promise<any[]> => {
-      const pages: any[] = [];
-      let response = await api.crawling.getCrawlStatus(jobId);
-      pages.push(...(response.data.data || []));
-      let next = response.data.next;
-      while (next) {
-        const nextResp = await axios.get(next);
-        pages.push(...(nextResp.data.data || []));
-        next = nextResp.data.next;
-      }
-      return pages;
+    const fetchAllCrawlData = async (jobId: string): Promise<CrawlPage[]> => {
+      const response = await api.crawling.getCrawlResults(jobId);
+      return response.data.data as CrawlPage[];
     };
 
     /**
@@ -1217,7 +1184,6 @@ export default defineComponent({
      * @param {string} [jobIdParam] - Optional job ID to download specific crawl results from history.
      */
     const handleDownload = async (type: string, jobIdParam?: string) => {
-      console.log(`Handling download of ${type}.`);
       error.value = '';
 
       const jobId = jobIdParam || result.value?.id;
@@ -1271,7 +1237,7 @@ export default defineComponent({
             if (useSubfolders.value && folderSegments.length > 0) {
               let folder = zip;
               folderSegments.forEach((seg) => {
-                folder = folder.folder(seg);
+                folder = folder.folder(seg) ?? folder;
               });
               folder.file(pathInfo.filename, data);
             } else {
@@ -1326,44 +1292,10 @@ export default defineComponent({
         await Promise.all(fetches);
         const blob = await zip.generateAsync({ type: 'blob' });
         saveAs(blob, `crawl-${type}-archive-${jobId}.zip`);
-      } catch (err: any) {
+      } catch (err) {
         console.error(`Error during ${type} download for job ID ${jobId}:`, err);
-        error.value = `Failed to download ${type}. ${err.message || err}`;
+        error.value = `Failed to download ${type}. ${getErrorMessage(err)}`;
       }
-    };
-
-    /**
-     * Increase markdown heading levels.
-     *
-     * @param markdown - The markdown string to modify.
-     * @param increment - How many levels to increase.
-     * @returns The adjusted markdown string.
-     */
-    const incrementHeadings = (markdown: string, increment: number): string => {
-      return markdown.replace(/^(#{1,6})(?=\s)/gm, (match) => {
-        const newLevel = Math.min(6, match.length + increment);
-        return '#'.repeat(newLevel);
-      });
-    };
-
-    /**
-     * Compile all markdown pages into a single document.
-     *
-     * @param pages - Array of page objects containing markdown.
-     * @param title - Title for the compiled document.
-     * @returns The compiled markdown string.
-     */
-    const compileMarkdown = (pages: any[], title: string): string => {
-      const sections: string[] = [`# ${title}`];
-      pages.forEach((page, index) => {
-        const pageTitle =
-          page.metadata?.title || page.metadata?.sourceURL || page.url || `Page ${index + 1}`;
-        sections.push(`\n## ${pageTitle}\n`);
-        if (page.markdown) {
-          sections.push(incrementHeadings(page.markdown, 1));
-        }
-      });
-      return sections.join('\n');
     };
 
     /**
@@ -1380,12 +1312,12 @@ export default defineComponent({
       }
       try {
         const pages = await fetchAllCrawlData(jobId);
-        const compiled = compileMarkdown(pages, 'Compiled Crawl Results');
+        const compiled = buildCompiledMarkdown('Compiled Crawl Results', pages);
         const blob = new Blob([compiled], { type: 'text/markdown' });
         saveAs(blob, `crawl-compiled-${jobId}.md`);
-      } catch (err: any) {
+      } catch (err) {
         console.error(`Error compiling markdown for job ID ${jobId}:`, err);
-        error.value = `Failed to compile markdown. ${err.message || err}`;
+        error.value = `Failed to compile markdown. ${getErrorMessage(err)}`;
       }
     };
 
@@ -1429,7 +1361,8 @@ export default defineComponent({
         webhookHeadersError.value ||
         webhookMetadataError.value ||
         jsonOptionsSchemaError.value ||
-        changeTrackingSchemaError.value
+        changeTrackingSchemaError.value ||
+        locationCountryError.value
       ) {
         error.value = 'Please fix the errors above before submitting';
         return;
@@ -1449,7 +1382,7 @@ export default defineComponent({
       }
 
       // Build the request payload and only include defined options
-      const payload: any = { url: formData.value.url };
+      const payload: Record<string, unknown> = { url: formData.value.url };
 
       const crawler = formData.value.crawlerOptions;
       if (crawler.excludes && crawler.excludes.length > 0) payload.excludePaths = crawler.excludes;
@@ -1458,17 +1391,16 @@ export default defineComponent({
       if (crawler.maxDiscoveryDepth !== undefined)
         payload.maxDiscoveryDepth = crawler.maxDiscoveryDepth;
       if (crawler.sitemap) payload.sitemap = crawler.sitemap;
-      if (crawler.ignoreSitemap) payload.ignoreSitemap = true;
       if (crawler.ignoreQueryParameters) payload.ignoreQueryParameters = true;
       if (crawler.limit !== undefined) payload.limit = crawler.limit;
       if (crawler.delay !== undefined) payload.delay = crawler.delay;
       if (crawler.maxConcurrency !== undefined) payload.maxConcurrency = crawler.maxConcurrency;
-      if (crawler.navigateBacklinks) payload.allowBackwardLinks = true;
+      if (crawler.crawlEntireDomain) payload.crawlEntireDomain = true;
       if (crawler.allowExternalLinks) payload.allowExternalLinks = true;
       if (crawler.allowSubdomains) payload.allowSubdomains = true;
 
       const scrape = formData.value.scrapeOptions;
-      const scrapePayload: any = {};
+      const scrapePayload: Record<string, unknown> = {};
       if (scrape.formats && scrape.formats.length > 0) scrapePayload.formats = scrape.formats;
       // Only include onlyMainContent if it's explicitly false, as default is true
       if (scrape.onlyMainContent === false) scrapePayload.onlyMainContent = false;
@@ -1485,16 +1417,15 @@ export default defineComponent({
       if (scrape.skipTlsVerification) scrapePayload.skipTlsVerification = true;
       if (scrape.timeout !== undefined) scrapePayload.timeout = scrape.timeout;
       if (scrape.jsonOptions) {
-        const jsonOpts: any = {};
+        const jsonOpts: Record<string, unknown> = {};
         if (scrape.jsonOptions.schema) jsonOpts.schema = scrape.jsonOptions.schema;
-        if (scrape.jsonOptions.systemPrompt)
-          jsonOpts.systemPrompt = scrape.jsonOptions.systemPrompt;
         if (scrape.jsonOptions.prompt) jsonOpts.prompt = scrape.jsonOptions.prompt;
         if (Object.keys(jsonOpts).length > 0) scrapePayload.jsonOptions = jsonOpts;
       }
       if (scrape.location) {
-        const loc: any = {};
-        if (scrape.location.country) loc.country = scrape.location.country;
+        const loc: Record<string, unknown> = {};
+        const country = checkCountryCode(scrape.location.country).code;
+        if (country) loc.country = country;
         if (scrape.location.languages && scrape.location.languages.length > 0)
           loc.languages = scrape.location.languages;
         if (Object.keys(loc).length > 0) scrapePayload.location = loc;
@@ -1503,7 +1434,7 @@ export default defineComponent({
       if (scrape.blockAds === false) scrapePayload.blockAds = false;
       if (scrape.proxy) scrapePayload.proxy = scrape.proxy;
       if (scrape.changeTrackingOptions) {
-        const change: any = {};
+        const change: Record<string, unknown> = {};
         if (scrape.changeTrackingOptions.modes && scrape.changeTrackingOptions.modes.length > 0)
           change.modes = scrape.changeTrackingOptions.modes;
         if (scrape.changeTrackingOptions.schema)
@@ -1517,27 +1448,28 @@ export default defineComponent({
 
       // Include webhook options only when a URL is provided
       if (formData.value.webhookOptions.url && formData.value.webhookOptions.url !== '') {
-        payload.webhook = {
+        const webhook: Record<string, unknown> = {
           url: formData.value.webhookOptions.url,
-        } as any;
+        };
+        payload.webhook = webhook;
 
         if (
           formData.value.webhookOptions.headers &&
           Object.keys(formData.value.webhookOptions.headers).length > 0
         ) {
-          payload.webhook.headers = formData.value.webhookOptions.headers;
+          webhook.headers = formData.value.webhookOptions.headers;
         }
         if (
           formData.value.webhookOptions.metadata &&
           Object.keys(formData.value.webhookOptions.metadata).length > 0
         ) {
-          payload.webhook.metadata = formData.value.webhookOptions.metadata;
+          webhook.metadata = formData.value.webhookOptions.metadata;
         }
         if (
           formData.value.webhookOptions.events &&
           formData.value.webhookOptions.events.length > 0
         ) {
-          payload.webhook.events = formData.value.webhookOptions.events;
+          webhook.events = formData.value.webhookOptions.events;
         }
       }
 
@@ -1565,37 +1497,40 @@ export default defineComponent({
         // Add the submitted job to history
         if (response.data && response.data.id) {
           currentCrawlId.value = response.data.id;
-          crawlHistory.value.unshift({
-            // Add to the beginning of the array
+          // Keep only whitelisted fields: webhook options, request headers and
+          // actions must never reach the in-memory list nor storage.
+          const historyEntry = sanitizeCrawlHistoryItem({
             id: response.data.id,
             url: formData.value.url,
-            createdAt: new Date().toISOString(), // Use current time for creation date
-            status: 'started', // Initial status
-            crawlerOptions: { ...formData.value.crawlerOptions }, // Store a copy of options
-            scrapeOptions: { ...formData.value.scrapeOptions },
-            webhookOptions: { ...formData.value.webhookOptions },
+            createdAt: new Date().toISOString(),
+            status: 'started',
+            crawlerOptions: formData.value.crawlerOptions,
+            scrapeOptions: formData.value.scrapeOptions,
           });
-          saveHistory(); // Save history after adding a new job
+          if (historyEntry) {
+            crawlHistory.value.unshift(historyEntry);
+            saveHistory();
+          }
+          recordJob({
+            kind: 'crawl',
+            id: response.data.id,
+            createdAt: new Date().toISOString(),
+            sourceUrl: formData.value.url,
+            resultCount: null,
+            status: 'started',
+          });
           fetchCrawlStatus(response.data.id);
           loading.value = false; // hide loading spinner once polling starts
         }
       } catch (err: unknown) {
-        if (err instanceof Error) {
-          if (err.message.includes('401')) {
-            router.push({ name: 'ApiConfig' });
-            return;
-          }
-          error.value = err.message.includes('404')
-            ? 'Resource not found (404)'
-            : err.message.includes('Network Error')
-              ? 'Network connection failed'
-              : err.message;
-        } else {
-          error.value = 'An unexpected error occurred';
-        }
         loading.value = false; // Stop loading on error
         crawling.value = false; // Stop crawling animation on error
         currentCrawlId.value = null;
+        if (isUnauthorized(err)) {
+          router.push({ name: 'api-config' });
+          return;
+        }
+        error.value = describeRequestError(err);
       }
     };
 
@@ -1604,25 +1539,31 @@ export default defineComponent({
      * Stops status polling and updates the UI state accordingly.
      */
     const cancelCurrentCrawl = async (): Promise<void> => {
-      if (!currentCrawlId.value) {
+      const id = currentCrawlId.value;
+      if (!id) {
         return;
       }
       try {
-        await api.crawling.cancelCrawl(currentCrawlId.value);
-        if (intervalId) {
-          clearInterval(intervalId);
-          intervalId = null;
-        }
-        crawlStatus.value = 'cancelled';
-        crawling.value = false;
-        const historyItem = crawlHistory.value.find((c) => c.id === currentCrawlId.value);
+        await api.crawling.cancelCrawl(id);
+        // The server cancelled this job, whichever crawl is current by now.
+        updateJob('crawl', id, { status: 'cancelled' });
+        const historyItem = crawlHistory.value.find((c) => c.id === id);
         if (historyItem) {
           historyItem.status = 'cancelled';
           saveHistory();
         }
+        // Leave the UI and the poller alone if another crawl started meanwhile.
+        if (currentCrawlId.value !== id) {
+          return;
+        }
+        stopCurrentPolling();
+        crawlStatus.value = 'cancelled';
+        crawling.value = false;
         currentCrawlId.value = null;
-      } catch (err: any) {
-        error.value = `Failed to cancel crawl: ${err.message || 'Unknown error'}`;
+      } catch (err) {
+        if (currentCrawlId.value === id) {
+          error.value = `Failed to cancel crawl: ${getErrorMessage(err)}`;
+        }
       }
     };
 
@@ -1649,9 +1590,9 @@ export default defineComponent({
         crawlErrors.value = response.data.errors;
         robotsBlocked.value = response.data.robotsBlocked;
         crawlErrorsLoaded.value = true;
-      } catch (err: any) {
+      } catch (err) {
         console.error(`Failed to fetch crawl errors for job ID ${jobId}:`, err);
-        error.value = `Failed to fetch crawl errors: ${err.message || 'Unknown error'}`;
+        error.value = `Failed to fetch crawl errors: ${getErrorMessage(err)}`;
       }
     };
 
@@ -1670,86 +1611,74 @@ export default defineComponent({
       try {
         const response = await api.crawling.getActiveCrawls();
         activeCrawls.value = response.data.crawls;
-      } catch (err: any) {
+      } catch (err) {
         console.error('Failed to fetch active crawls:', err);
         activeCrawls.value = [];
-        activeCrawlsError.value = `Failed to fetch active crawls: ${err.message || 'Unknown error'}`;
+        activeCrawlsError.value = `Failed to fetch active crawls: ${getErrorMessage(err)}`;
       }
     };
 
-    // Interval ID for polling crawl status
-    let intervalId: ReturnType<typeof setInterval> | null = null;
-    const historyIntervalIds: Record<string, ReturnType<typeof setInterval>> = {};
+    // Poll loops for the current crawl and for history entries still in
+    // progress; both stop on their own when the view is destroyed.
+    const currentPoller = useJobPoller();
+    const historyPoller = useKeyedJobPoller();
 
     /**
-     * Fetch crawl status and progress periodically from the API.
-     * Clears any existing interval before starting a new one.
-     * Updates reactive variables with the latest status, completed pages, and total pages.
-     * Stops polling when the crawl job is completed or failed.
+     * Stop polling the current crawl, if a poll loop is running.
+     */
+    const stopCurrentPolling = () => {
+      currentPoller.stop();
+    };
+
+    /**
+     * Poll the crawl status until the job settles.
+     *
+     * One request at a time: the next status check is scheduled only once the
+     * previous one has returned. `completed`, `failed` and `cancelled` all end
+     * the loop. A failed status request is reported as such and marks the
+     * history entry `unavailable`, since the job itself may still be running.
+     *
      * @param {string} jobId - The ID of the crawl job.
      */
-    const fetchCrawlStatus = async (jobId: string) => {
-      // Clear any existing interval before starting a new one
-      if (intervalId) {
-        clearInterval(intervalId);
-      }
-
-      intervalId = setInterval(async () => {
-        try {
-          // Call the actual API endpoint to get the crawl status
-          const response = await api.crawling.getCrawlStatus(jobId);
-          const data = response.data;
-
-          // Update reactive variables with real data
+    const fetchCrawlStatus = (jobId: string) => {
+      currentPoller.start({
+        request: async () => (await api.crawling.getCrawlStatus(jobId)).data,
+        isSettled: (data) => isTerminalStatus(data.status),
+        onUpdate: (data) => {
           crawlStatus.value = data.status;
           pagesCompleted.value = data.completed || 0;
+          updateJob('crawl', jobId, { status: data.status, resultCount: data.completed || 0 });
           totalPages.value = data.total || 0;
           // Calculate progress based on completed vs total pages
-          if (
-            data.total !== undefined &&
-            data.total > 0 &&
-            data.completed !== undefined &&
-            data.completed >= 0
-          ) {
-            progress.value = Math.round((data.completed / data.total) * 100);
-          } else {
-            progress.value = 0; // Or handle as appropriate if total is 0 or completed is undefined/negative
-          }
-
-          console.log(
-            `Crawl status for ${jobId}: ${data.status}, Completed: ${data.completed}/${data.total}`,
-          );
+          progress.value =
+            data.total > 0 && data.completed >= 0
+              ? Math.round((data.completed / data.total) * 100)
+              : 0;
 
           const historyItem = crawlHistory.value.find((c) => c.id === jobId);
           if (historyItem) {
             historyItem.status = data.status;
             saveHistory();
           }
-
-          // Stop polling when completed or failed
-          if (data.status === 'completed' || data.status === 'failed') {
-            clearInterval(intervalId);
-            intervalId = null; // Clear intervalId after clearing interval
-            crawling.value = false; // Update crawling state
-            currentCrawlId.value = null;
-            saveHistory(); // Save history when status changes to completed or failed
-          }
-        } catch (err: any) {
-          console.error('Failed to fetch crawl status:', err);
-          // Stop polling on error
-          clearInterval(intervalId);
-          intervalId = null;
+        },
+        onSettled: () => {
           crawling.value = false;
-          crawlStatus.value = 'failed'; // Indicate failure in UI
           currentCrawlId.value = null;
-          error.value = `Failed to fetch crawl status: ${err.message || 'Unknown error'}`;
+        },
+        onError: (err: unknown) => {
+          console.error('Failed to fetch crawl status:', err);
+          crawling.value = false;
+          currentCrawlId.value = null;
+          error.value = `Failed to fetch crawl status: ${describeRequestError(err)}`;
           const historyItem = crawlHistory.value.find((c) => c.id === jobId);
           if (historyItem) {
-            historyItem.status = 'failed';
+            historyItem.status = 'unavailable';
             saveHistory();
           }
-        }
-      }, statusCheckInterval.value * 1000);
+        },
+        intervalMs: statusCheckInterval.value * 1000,
+        jobId,
+      });
     };
 
     /**
@@ -1757,12 +1686,12 @@ export default defineComponent({
      * Starts polling if the crawl is still running.
      * @param crawl - History entry to check.
      */
-    const checkHistoryStatus = async (crawl: any) => {
+    const checkHistoryStatus = async (crawl: CrawlHistoryItem) => {
       try {
         const response = await api.crawling.getCrawlStatus(crawl.id);
         crawl.status = response.data.status;
         saveHistory();
-        if (crawl.status !== 'completed' && crawl.status !== 'failed') {
+        if (!isTerminalStatus(crawl.status)) {
           startHistoryPolling(crawl.id);
         }
       } catch (err) {
@@ -1773,31 +1702,33 @@ export default defineComponent({
     };
 
     /**
-     * Start polling status for a specific history entry.
+     * Start polling status for a specific history entry, one request at a time.
      * @param id - Crawl job identifier.
      */
     const startHistoryPolling = (id: string) => {
-      stopHistoryPolling(id);
-      historyIntervalIds[id] = setInterval(async () => {
-        const crawl = crawlHistory.value.find((c) => c.id === id);
-        if (!crawl) {
-          stopHistoryPolling(id);
-          return;
-        }
-        try {
-          const response = await api.crawling.getCrawlStatus(id);
-          crawl.status = response.data.status;
-          saveHistory();
-          if (crawl.status === 'completed' || crawl.status === 'failed') {
+      historyPoller.start(id, {
+        request: async () => (await api.crawling.getCrawlStatus(id)).data,
+        isSettled: (data) => isTerminalStatus(data.status),
+        onUpdate: (data) => {
+          const crawl = crawlHistory.value.find((c) => c.id === id);
+          if (!crawl) {
             stopHistoryPolling(id);
+            return;
           }
-        } catch (err) {
-          console.error(`Polling failed for crawl ${id}:`, err);
-          crawl.status = 'unavailable';
+          crawl.status = data.status;
           saveHistory();
-          stopHistoryPolling(id);
-        }
-      }, statusCheckInterval.value * 1000);
+        },
+        onError: (err: unknown) => {
+          console.error(`Polling failed for crawl ${id}:`, err);
+          const crawl = crawlHistory.value.find((c) => c.id === id);
+          if (crawl) {
+            crawl.status = 'unavailable';
+            saveHistory();
+          }
+        },
+        intervalMs: statusCheckInterval.value * 1000,
+        jobId: id,
+      });
     };
 
     /**
@@ -1805,23 +1736,33 @@ export default defineComponent({
      * @param id - Crawl job identifier.
      */
     const stopHistoryPolling = (id: string) => {
-      const intId = historyIntervalIds[id];
-      if (intId) {
-        clearInterval(intId);
-        delete historyIntervalIds[id];
-      }
+      historyPoller.stop(id);
+    };
+
+    /**
+     * Stop every history poll loop.
+     */
+    const stopAllHistoryPolling = () => {
+      historyPoller.stopAll();
     };
 
     onMounted(async () => {
-      // Load history from LocalStorage on component mount
-      const savedHistory = localStorage.getItem(HISTORY_STORAGE_KEY);
-      if (savedHistory) {
-        try {
-          crawlHistory.value = JSON.parse(savedHistory);
-        } catch (e) {
-          console.error('Failed to parse crawl history from LocalStorage:', e);
-        }
+      // Reopen a job from the History page (?job=<id>): track it as the
+      // current crawl and show its files, reusing the existing polling.
+      const reopenId = route.query.job;
+      if (typeof reopenId === 'string' && reopenId !== '') {
+        // Same state a fresh submission leaves, so the result pane and the
+        // downloads work even when the legacy crawl history lacks this job.
+        const recorded = loadJobHistory().find((e) => e.kind === 'crawl' && e.id === reopenId);
+        result.value = { id: reopenId, url: recorded?.sourceUrl ?? '' };
+        currentCrawlId.value = reopenId;
+        crawling.value = true;
+        fetchCrawlStatus(reopenId);
+        void selectCrawl(reopenId);
       }
+      // Load history from LocalStorage on component mount; entries saved by
+      // older versions are sanitized and rewritten without their secrets.
+      crawlHistory.value = loadCrawlHistory();
       await Promise.all([
         ...crawlHistory.value.map((c) => checkHistoryStatus(c)),
         // Seed the Active Crawls list so the History tab is meaningful before
@@ -1830,24 +1771,12 @@ export default defineComponent({
       ]);
     });
 
-    // Cleanup polling interval when the component unmounts
-    onUnmounted(() => {
-      if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
-      }
-      for (const id in historyIntervalIds) {
-        clearInterval(historyIntervalIds[id]);
-        delete historyIntervalIds[id];
-      }
-    });
-
     return {
       formData,
       includesInput,
       excludesInput,
-      includeTagsInput,
-      excludeTagsInput,
+      scrapeOptionsForm,
+      formatOptions: CRAWL_FORMAT_OPTIONS,
       webhookHeadersInput,
       webhookMetadataInput,
       locationLanguagesInput,
@@ -1859,9 +1788,8 @@ export default defineComponent({
       webhookHeadersError,
       webhookMetadataError,
       jsonOptionsSchemaError,
+      locationCountryError,
       changeTrackingSchemaError,
-      parseIncludeTags,
-      parseExcludeTags,
       parseLocationLanguages,
       parseChangeTrackingModes,
       loading,
@@ -1898,9 +1826,7 @@ export default defineComponent({
       simulatedFiles,
       activeFormats,
       selectedFormats,
-      crawlerOptionsArrow,
-      scrapeOptionsArrow,
-      webhookOptionsArrow,
+      webhookEventOptions: WEBHOOK_EVENT_OPTIONS,
       useSubfolders,
       statusCheckInterval,
       clearHistory,
@@ -1919,13 +1845,16 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  /* The flex gap already spaces the option groups. */
+  --disclosure-gap: 0;
 }
 
-.form-group {
+/* :deep() so the fields rendered by ScrapeOptionsForm get the same layout. */
+:deep(.form-group) {
   margin-bottom: 0;
 }
 
-.form-group > label {
+:deep(.form-group > label) {
   display: block;
   margin-bottom: 0.35rem;
   font-weight: 600;
@@ -1933,55 +1862,10 @@ export default defineComponent({
 }
 
 /* All text-like inputs inside the crawl form span the full width. */
-.crawl-config-form input,
-.crawl-config-form select,
-.crawl-config-form textarea {
+.crawl-config-form :deep(input),
+.crawl-config-form :deep(select),
+.crawl-config-form :deep(textarea) {
   width: 100%;
-}
-
-/* ---------------------------------------------------------------------------
- * Collapsible option fieldsets — frosted glass cards that nest inside the
- * request pane. Hover-lift makes the collapsed/expanded state feel tactile.
- * --------------------------------------------------------------------------- */
-.options-fieldset {
-  /* Glass surface: translucent fill + heavy blur so the aurora shows through. */
-  background: var(--glass-fill);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  border: 1px solid var(--glass-border);
-  padding: 1rem;
-  border-radius: var(--radius-md);
-  margin-bottom: 0;
-  transition:
-    border-color var(--transition),
-    box-shadow var(--transition),
-    transform var(--transition);
-}
-
-.options-fieldset:hover {
-  /* Gentle lift on hover to indicate the fieldset is interactive. */
-  border-color: var(--color-border-hover);
-  box-shadow: var(--box-shadow-card);
-  transform: translateY(-2px);
-}
-
-.options-fieldset legend {
-  font-weight: 700;
-  padding: 0 0.4rem;
-  color: var(--color-heading);
-}
-
-/* ---------------------------------------------------------------------------
- * Collapsible legend — pointer cursor + violet hover to signal click-to-toggle.
- * --------------------------------------------------------------------------- */
-.collapsible-header {
-  cursor: pointer;
-  user-select: none;
-  transition: color var(--transition-fast);
-}
-
-.collapsible-header:hover {
-  color: var(--brand-strong);
 }
 
 /* Responsive grid for compact option pairs (e.g. max depth / limit). */
@@ -1992,19 +1876,19 @@ export default defineComponent({
 }
 
 /* Checkbox rows: the checkbox and its label share one flex row. */
-.checkbox-label {
+:deep(.checkbox-label) {
   display: flex;
   align-items: center;
   gap: 0.4rem;
 }
 
 /* Prevent the checkbox from stretching to 100% width. */
-.checkbox-label input {
+:deep(.checkbox-label input) {
   width: auto;
 }
 
 /* Helper text under form fields. */
-.form-group small {
+:deep(.form-group small) {
   display: block;
   font-size: 0.8em;
   color: var(--color-text-mute);

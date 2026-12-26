@@ -1,4 +1,27 @@
 import axios, { AxiosError, type AxiosInstance } from 'axios';
+import { FirecrawlApiError } from '../utils/errors';
+import { normalizeMapLinks, type MapLink } from '../utils/mapLinks';
+import type {
+  V2BatchScrapeStarted,
+  V2BatchScrapeStatus,
+  V2CrawlErrors,
+  V2Action,
+  V2CrawlRequest,
+  V2CrawlStarted,
+  V2CrawlWebhook,
+  V2CrawlStatus,
+  V2CreditUsageResponse,
+  V2Document,
+  V2FormatEntry,
+  V2MapRequest,
+  V2MapResponse,
+  V2QueueStatus,
+  V2ScrapeOptions,
+  V2ScrapeRequest,
+  V2SearchRequest,
+  V2SearchSource,
+  V2TokenUsageResponse,
+} from '../types/firecrawlApi';
 
 /**
  * Normalize a Firecrawl base URL so v2 calls are built from the service root.
@@ -18,40 +41,15 @@ export function normalizeFirecrawlBaseUrl(baseUrl?: string): string {
 }
 
 /**
- * Shared metadata structure returned by Firecrawl documents.
+ * A Firecrawl v2 document, as described by the official spec.
+ *
+ * The spec omits two fields the API does return: `json` (the `json` format
+ * output) and `images` (the `images` format output); they are added here.
  */
-interface DocumentMetadata {
-  title?: string;
-  description?: string;
-  url?: string;
-  sourceURL?: string;
-  statusCode?: number;
-  error?: string;
-  [key: string]: unknown;
-}
-
-/**
- * Minimal Firecrawl v2 document representation used by the UI.
- */
-interface Document {
-  markdown?: string;
-  html?: string;
-  rawHtml?: string;
+type Document = V2Document & {
   json?: unknown;
-  summary?: string;
-  metadata?: DocumentMetadata;
-  links?: string[];
   images?: string[];
-  screenshot?: string;
-  attributes?: Array<{
-    selector: string;
-    attribute: string;
-    values: string[];
-  }>;
-  changeTracking?: Record<string, unknown>;
-  branding?: Record<string, unknown>;
-  warning?: string;
-}
+};
 
 /**
  * Minimal Firecrawl v2 crawl status representation used by the UI.
@@ -62,25 +60,6 @@ interface CrawlJob {
   total: number;
   next?: string | null;
   data: Document[];
-}
-
-/**
- * Minimal Firecrawl extract response representation used by the UI.
- */
-export interface FirecrawlExtractResponse {
-  success?: boolean;
-  id?: string;
-  status?: 'processing' | 'completed' | 'failed' | 'cancelled';
-  data?: unknown;
-  error?: string;
-  warning?: string;
-  sources?: Record<string, unknown>;
-  /** URLs from the request that the API rejected as invalid (malformed or disallowed). */
-  invalidURLs?: string[] | null;
-  /** ISO timestamp after which the job result is no longer retrievable. */
-  expiresAt?: string;
-  /** Number of LLM tokens consumed while extracting structured data. */
-  tokensUsed?: number;
 }
 
 /**
@@ -130,12 +109,7 @@ export interface FirecrawlScrapingApi {
 /**
  * Legacy-compatible crawling client.
  */
-export interface CrawlError {
-  id?: string;
-  timestamp?: string | null;
-  url?: string;
-  error?: string;
-}
+export type CrawlError = NonNullable<V2CrawlErrors['errors']>[number];
 
 /**
  * Crawl error report returned by the errors endpoint.
@@ -157,6 +131,10 @@ export interface FirecrawlCrawlingApi {
     payload: Record<string, unknown>,
   ): Promise<WrappedResponse<{ id: string; url: string }>>;
   getCrawlStatus(id: string): Promise<WrappedResponse<LegacyCrawlStatusResponse>>;
+  /**
+   * Fetch a crawl's status and every result page, following `next`.
+   */
+  getCrawlResults(id: string): Promise<WrappedResponse<LegacyCrawlStatusResponse>>;
   cancelCrawl(id: string): Promise<WrappedResponse<{ status: string }>>;
   getCrawlErrors(id: string): Promise<WrappedResponse<CrawlErrorsReport>>;
   getActiveCrawls(): Promise<WrappedResponse<{ crawls: ActiveCrawl[] }>>;
@@ -183,25 +161,19 @@ export interface FirecrawlBatchScrapingApi {
     payload: Record<string, unknown>,
   ): Promise<WrappedResponse<{ id: string; url: string }>>;
   getBatchScrapeStatus(id: string): Promise<WrappedResponse<BatchScrapeStatusResponse>>;
+  /**
+   * Fetch a batch scrape's status and every result page, following `next`.
+   */
+  getBatchScrapeResults(id: string): Promise<WrappedResponse<BatchScrapeStatusResponse>>;
   cancelBatchScrape(id: string): Promise<WrappedResponse<{ message: string }>>;
   getBatchScrapeErrors(id: string): Promise<WrappedResponse<CrawlErrorsReport>>;
-}
-
-/**
- * Legacy-compatible extraction client.
- */
-export interface FirecrawlExtractionApi {
-  extractData(payload: Record<string, unknown>): Promise<WrappedResponse<FirecrawlExtractResponse>>;
-  getExtractStatus(id: string): Promise<WrappedResponse<FirecrawlExtractResponse>>;
 }
 
 /**
  * Legacy-compatible mapping client.
  */
 export interface FirecrawlMappingApi {
-  mapUrls(
-    payload: Record<string, unknown>,
-  ): Promise<WrappedResponse<{ links: string[]; warning?: string }>>;
+  mapUrls(payload: Record<string, unknown>): Promise<WrappedResponse<{ links: MapLink[] }>>;
 }
 
 /**
@@ -229,6 +201,59 @@ export interface CreditUsage {
  */
 export interface TokenUsage {
   remainingTokens: number | null;
+  planTokens?: number | null;
+  billingPeriodStart?: string | null;
+  billingPeriodEnd?: string | null;
+}
+
+/**
+ * Raw `data` object of `GET /v2/team/credit-usage` and `/v2/team/token-usage`.
+ *
+ * The v2 API answers in camelCase; snake_case keys are still read as a
+ * fallback for older self-hosted deployments.
+ */
+type RawUsage = Record<string, unknown>;
+
+function pickNumber(data: RawUsage, camel: string, snake: string): number | null {
+  const value = data[camel] ?? data[snake];
+  return typeof value === 'number' ? value : null;
+}
+
+function pickString(data: RawUsage, camel: string, snake: string): string | null {
+  const value = data[camel] ?? data[snake];
+  return typeof value === 'string' ? value : null;
+}
+
+/**
+ * Normalize the `data` object of `GET /v2/team/credit-usage`.
+ *
+ * @param data - Raw response `data` object, possibly missing.
+ * @returns Credit usage with `null` for every field the server did not send.
+ */
+export function toCreditUsage(data: RawUsage | null | undefined): CreditUsage {
+  const raw = data ?? {};
+  return {
+    remainingCredits: pickNumber(raw, 'remainingCredits', 'remaining_credits'),
+    planCredits: pickNumber(raw, 'planCredits', 'plan_credits'),
+    billingPeriodStart: pickString(raw, 'billingPeriodStart', 'billing_period_start'),
+    billingPeriodEnd: pickString(raw, 'billingPeriodEnd', 'billing_period_end'),
+  };
+}
+
+/**
+ * Normalize the `data` object of `GET /v2/team/token-usage`.
+ *
+ * @param data - Raw response `data` object, possibly missing.
+ * @returns Token usage with `null` for every field the server did not send.
+ */
+export function toTokenUsage(data: RawUsage | null | undefined): TokenUsage {
+  const raw = data ?? {};
+  return {
+    remainingTokens: pickNumber(raw, 'remainingTokens', 'remaining_tokens'),
+    planTokens: pickNumber(raw, 'planTokens', 'plan_tokens'),
+    billingPeriodStart: pickString(raw, 'billingPeriodStart', 'billing_period_start'),
+    billingPeriodEnd: pickString(raw, 'billingPeriodEnd', 'billing_period_end'),
+  };
 }
 
 /**
@@ -237,6 +262,22 @@ export interface TokenUsage {
 export interface FirecrawlBillingApi {
   getCreditUsage(): Promise<WrappedResponse<CreditUsage>>;
   getTokenUsage(): Promise<WrappedResponse<TokenUsage>>;
+}
+
+/**
+ * `GET /v2/team/queue-status` response: the team's scrape queue metrics.
+ *
+ * Kept exactly as the spec describes it, every counter optional: the
+ * connection check relies on missing counters to spot a server that is not a
+ * Firecrawl v2 API.
+ */
+export type QueueStatus = V2QueueStatus;
+
+/**
+ * Team-level endpoints.
+ */
+export interface FirecrawlTeamApi {
+  getQueueStatus(): Promise<WrappedResponse<QueueStatus>>;
 }
 
 /**
@@ -264,7 +305,7 @@ export interface ResearchSource {
  * Status and results of a deep research job.
  */
 export interface DeepResearchStatus {
-  status: 'processing' | 'completed' | 'failed';
+  status: 'processing' | 'completed' | 'failed' | 'cancelled';
   finalAnalysis: string;
   json: Record<string, unknown> | null;
   activities: ResearchActivity[];
@@ -291,7 +332,7 @@ export interface FirecrawlResearchApi {
  * Status and results of an LLMs.txt generation job.
  */
 export interface LlmsTxtStatus {
-  status: 'processing' | 'completed' | 'failed';
+  status: 'processing' | 'completed' | 'failed' | 'cancelled';
   llmstxt: string;
   llmsfulltxt: string;
   apiVersion: FirecrawlApiVersion;
@@ -315,27 +356,47 @@ export interface FirecrawlApiClients {
   billing: FirecrawlBillingApi;
   batchScraping: FirecrawlBatchScrapingApi;
   crawling: FirecrawlCrawlingApi;
-  extraction: FirecrawlExtractionApi;
   llmsTxt: FirecrawlLlmsTxtApi;
   mapping: FirecrawlMappingApi;
   research: FirecrawlResearchApi;
   scraping: FirecrawlScrapingApi;
   search: FirecrawlSearchApi;
+  team: FirecrawlTeamApi;
 }
 
 /**
- * Convert an Axios error to a readable message.
+ * Firecrawl error response body (`{ success: false, error, code?, details? }`).
+ */
+interface FirecrawlErrorBody {
+  error?: string;
+  message?: string;
+  code?: string;
+  details?: unknown;
+}
+
+/**
+ * Convert a failed request into a {@link FirecrawlApiError}.
  *
- * @param error - The Axios error thrown by a request.
+ * The HTTP status, the API error code and the details from the body are kept
+ * so callers can react to a 401 or a 404 without parsing the message.
+ *
+ * @param error - The error thrown by a request.
  * @param fallback - The default error message.
- * @returns A user-facing error message.
+ * @returns A typed error, or the original error when it did not come from Axios.
  */
 function formatApiError(error: unknown, fallback: string): Error {
   if (error instanceof AxiosError) {
-    const responseMessage =
-      (error.response?.data as { error?: string; message?: string } | undefined)?.error ||
-      (error.response?.data as { error?: string; message?: string } | undefined)?.message;
-    return new Error(responseMessage || error.message || fallback);
+    const body =
+      error.response?.data && typeof error.response.data === 'object'
+        ? (error.response.data as FirecrawlErrorBody)
+        : undefined;
+    return new FirecrawlApiError(body?.error || body?.message || error.message || fallback, {
+      status: error.response?.status,
+      code: body?.code,
+      details: body?.details,
+      network: !error.response,
+      cause: error,
+    });
   }
 
   return error instanceof Error ? error : new Error(fallback);
@@ -371,9 +432,12 @@ export type FirecrawlApiVersion = (typeof API_VERSION_PREFERENCE)[number];
 /**
  * Features whose endpoints are not served by every Firecrawl deployment.
  *
- * Firecrawl Cloud exposes deep research and LLMs.txt generation under `/v2`;
- * self-hosted installs only serve them under `/v1` and answer `/v2` with a
- * 404. Every other endpoint this adapter uses exists under `/v2` on both.
+ * Deep research and LLMs.txt generation are legacy `/v1` endpoints: the
+ * official v2 OpenAPI spec does not define them, and Firecrawl deprecated both
+ * and removes them from its cloud API on 2026-12-10 (see
+ * `src/config/deprecations.ts`). `/v2` is still tried first, since a
+ * deployment answering there is preferred, and a 404 falls back to `/v1`.
+ * Every other endpoint this adapter uses exists under `/v2`.
  */
 type VersionedFeature = 'deep-research' | 'llmstxt';
 
@@ -429,7 +493,7 @@ async function requestWithVersionFallback<T>(
 
       if (version !== API_VERSION_PREFERENCE[0]) {
         // Surface the downgrade: self-hosted installs land here on every run.
-        console.info(
+        console.warn(
           `[firecrawl] "${feature}" is not exposed under /${API_VERSION_PREFERENCE[0]}; ` +
             `falling back to /${version} (self-hosted install).`,
         );
@@ -446,16 +510,6 @@ async function requestWithVersionFallback<T>(
   }
 
   throw lastError;
-}
-
-/**
- * Pause execution for a small amount of time while polling long-running jobs.
- *
- * @param milliseconds - The delay duration in milliseconds.
- * @returns A promise resolved after the delay.
- */
-function sleep(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 /**
@@ -520,6 +574,104 @@ function toLegacySearchResult(result: Record<string, unknown>): Record<string, u
 }
 
 /**
+ * Whether a value is a plain JSON object.
+ *
+ * @param value - The value to check.
+ * @returns `true` for a non-null, non-array object.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether a value is one of a fixed list of strings.
+ *
+ * @param value - The value to check.
+ * @param allowed - The accepted values.
+ * @returns `true` when `value` is in `allowed`.
+ */
+function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value);
+}
+
+/**
+ * Keep a list only when every entry is a string.
+ *
+ * @param value - The value to check.
+ * @returns The list, or `undefined` when it is not an array of strings.
+ */
+function toStringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
+    ? value
+    : undefined;
+}
+
+/**
+ * Keep the string-valued entries of an object, as the spec types HTTP headers.
+ *
+ * @param value - The value to convert.
+ * @returns The string entries, or `undefined` when `value` is not an object.
+ */
+function toStringRecord(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
+/**
+ * Formats the adapter sends as a plain string. `satisfies` limits the list to
+ * the plain forms the spec allows; specConformance.test.ts checks it lists
+ * every one of them, so a format added by a spec refresh is not dropped.
+ */
+export const PLAIN_FORMATS = [
+  'markdown',
+  'summary',
+  'html',
+  'rawHtml',
+  'rawBase64',
+  'links',
+  'images',
+  'screenshot',
+  'json',
+  'changeTracking',
+  'branding',
+  'product',
+  'menu',
+  'audio',
+  'video',
+] as const satisfies ReadonlyArray<Extract<V2FormatEntry, string>>;
+
+/** Change-tracking modes of the v2 `changeTracking` format. */
+const CHANGE_TRACKING_MODES = ['git-diff', 'json'] as const satisfies ReadonlyArray<
+  NonNullable<Extract<V2FormatEntry, { type: 'changeTracking' }>['modes']>[number]
+>;
+
+/** Attribute selectors of the v2 `attributes` format. */
+type AttributeSelector = Extract<V2FormatEntry, { type: 'attributes' }>['selectors'][number];
+
+/**
+ * Keep the well-formed entries of an `attributes` selector list.
+ *
+ * @param value - The selector list from the legacy payload.
+ * @returns The `{ selector, attribute }` entries, or `undefined` when `value` is not a list.
+ */
+function toAttributeSelectors(value: unknown): AttributeSelector[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  return value.flatMap((entry): AttributeSelector[] =>
+    isRecord(entry) && typeof entry.selector === 'string' && typeof entry.attribute === 'string'
+      ? [{ selector: entry.selector, attribute: entry.attribute }]
+      : [],
+  );
+}
+
+/**
  * Convert legacy format strings and option blocks to the v2 format structure.
  *
  * @param formats - The format list from the legacy payload.
@@ -529,29 +681,21 @@ function toLegacySearchResult(result: Record<string, unknown>): Record<string, u
 function toV2Formats(
   formats: unknown,
   payload: Record<string, unknown>,
-): Array<string | Record<string, unknown>> | undefined {
+): V2FormatEntry[] | undefined {
   if (!Array.isArray(formats) || formats.length === 0) {
     return undefined;
   }
 
-  const extractOptions =
-    typeof payload.extract === 'object' && payload.extract !== null
-      ? (payload.extract as Record<string, unknown>)
-      : undefined;
-  const jsonOptions =
-    typeof payload.jsonOptions === 'object' && payload.jsonOptions !== null
-      ? (payload.jsonOptions as Record<string, unknown>)
-      : undefined;
-  const changeTrackingOptions =
-    typeof payload.changeTrackingOptions === 'object' && payload.changeTrackingOptions !== null
-      ? (payload.changeTrackingOptions as Record<string, unknown>)
-      : undefined;
-  const attributesOptions =
-    typeof payload.attributesOptions === 'object' && payload.attributesOptions !== null
-      ? (payload.attributesOptions as Record<string, unknown>)
-      : undefined;
+  const extractOptions = isRecord(payload.extract) ? payload.extract : undefined;
+  const jsonOptions = isRecord(payload.jsonOptions) ? payload.jsonOptions : undefined;
+  const changeTrackingOptions = isRecord(payload.changeTrackingOptions)
+    ? payload.changeTrackingOptions
+    : undefined;
+  const attributesOptions = isRecord(payload.attributesOptions)
+    ? payload.attributesOptions
+    : undefined;
 
-  return formats.flatMap((format): Array<string | Record<string, unknown>> => {
+  return formats.flatMap((format): V2FormatEntry[] => {
     if (format === 'screenshot@fullPage') {
       return [{ type: 'screenshot', fullPage: true }];
     }
@@ -562,12 +706,8 @@ function toV2Formats(
         (typeof jsonOptions?.prompt === 'string' && jsonOptions.prompt) ||
         undefined;
       const schema =
-        (typeof extractOptions?.schema === 'object' && extractOptions.schema !== null
-          ? extractOptions.schema
-          : undefined) ||
-        (typeof jsonOptions?.schema === 'object' && jsonOptions.schema !== null
-          ? jsonOptions.schema
-          : undefined);
+        (isRecord(extractOptions?.schema) ? extractOptions.schema : undefined) ||
+        (isRecord(jsonOptions?.schema) ? jsonOptions.schema : undefined);
 
       return [
         {
@@ -583,13 +723,12 @@ function toV2Formats(
         {
           type: 'changeTracking',
           modes: Array.isArray(changeTrackingOptions?.modes)
-            ? changeTrackingOptions.modes
+            ? changeTrackingOptions.modes.filter((mode) => isOneOf(mode, CHANGE_TRACKING_MODES))
             : ['git-diff'],
           ...(typeof changeTrackingOptions?.prompt === 'string' && changeTrackingOptions.prompt
             ? { prompt: changeTrackingOptions.prompt }
             : {}),
-          ...(typeof changeTrackingOptions?.schema === 'object' &&
-          changeTrackingOptions.schema !== null
+          ...(isRecord(changeTrackingOptions?.schema)
             ? { schema: changeTrackingOptions.schema }
             : {}),
         },
@@ -597,19 +736,326 @@ function toV2Formats(
     }
 
     if (format === 'attributes') {
-      return Array.isArray(attributesOptions?.selectors)
-        ? [
-            {
-              type: 'attributes',
-              selectors: attributesOptions.selectors,
-            },
-          ]
-        : [];
+      const selectors = toAttributeSelectors(attributesOptions?.selectors);
+      return selectors ? [{ type: 'attributes', selectors }] : [];
     }
 
-    return typeof format === 'string' ? [format] : [];
+    return isOneOf(format, PLAIN_FORMATS) ? [format] : [];
   });
 }
+
+/**
+ * Proxy modes the adapter sends. The published v2 enum lists `basic`,
+ * `enhanced` and `auto`; `stealth`, offered by the scrape and crawl forms, is
+ * missing from it but still accepted by the server (checked on the self-hosted
+ * instance), so it is passed through rather than silently rewritten.
+ */
+type AdapterProxy = NonNullable<V2ScrapeOptions['proxy']> | 'stealth';
+
+/** Every proxy mode the adapter forwards. */
+const PROXY_MODES = [
+  'basic',
+  'enhanced',
+  'auto',
+  'stealth',
+] as const satisfies ReadonlyArray<AdapterProxy>;
+
+/**
+ * Convert the legacy location (a country code or a `{ country, languages }`
+ * object) to the v2 location object.
+ *
+ * @param value - The legacy location.
+ * @returns The v2 location, or `undefined` when none is set.
+ */
+function toV2Location(value: unknown): V2ScrapeOptions['location'] {
+  if (typeof value === 'string') {
+    return value ? { country: value } : undefined;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const languages = toStringList(value.languages);
+  return {
+    ...(typeof value.country === 'string' ? { country: value.country } : {}),
+    ...(languages ? { languages } : {}),
+  };
+}
+
+/** Browser action types offered by the scrape form, checked against the v2 spec. */
+const ACTION_TYPES = [
+  'wait',
+  'screenshot',
+  'click',
+  'write',
+  'press',
+  'scroll',
+  'scrape',
+  'executeJavascript',
+] as const satisfies ReadonlyArray<V2Action['type']>;
+
+/** Scroll directions of the v2 `scroll` action. */
+const SCROLL_DIRECTIONS = ['up', 'down'] as const satisfies ReadonlyArray<
+  NonNullable<Extract<V2Action, { type: 'scroll' }>['direction']>
+>;
+
+/**
+ * A non-empty string, or `undefined`.
+ *
+ * @param value - The value to check.
+ * @returns The string when it is non-empty.
+ */
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
+ * A finite number, or `undefined`.
+ *
+ * @param value - The value to check.
+ * @returns The number when it is finite.
+ */
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Build one v2 browser action from an action editor row.
+ *
+ * Each variant is rebuilt field by field, so fields left over from another
+ * action type are not sent, and an action missing a required field, or with a
+ * field of the wrong type, is dropped. A `wait` row with both fields set waits
+ * for the duration, matching the first variant of the spec.
+ *
+ * @param value - The legacy action row.
+ * @returns The action, or `undefined` when it does not match the spec.
+ */
+function toV2Action(value: unknown): V2Action | undefined {
+  if (!isRecord(value) || !isOneOf(value.type, ACTION_TYPES)) {
+    return undefined;
+  }
+  switch (value.type) {
+    case 'wait': {
+      const milliseconds = finiteNumber(value.milliseconds);
+      if (milliseconds !== undefined) {
+        return { type: 'wait', milliseconds };
+      }
+      const selector = nonEmptyString(value.selector);
+      return selector ? { type: 'wait', selector } : undefined;
+    }
+    case 'screenshot': {
+      const quality = finiteNumber(value.quality);
+      const viewport = isRecord(value.viewport) ? value.viewport : undefined;
+      const width = finiteNumber(viewport?.width);
+      const height = finiteNumber(viewport?.height);
+      return {
+        type: 'screenshot',
+        ...(typeof value.fullPage === 'boolean' ? { fullPage: value.fullPage } : {}),
+        ...(quality !== undefined ? { quality } : {}),
+        ...(width !== undefined && height !== undefined ? { viewport: { width, height } } : {}),
+      };
+    }
+    case 'click': {
+      const selector = nonEmptyString(value.selector);
+      if (!selector) {
+        return undefined;
+      }
+      return {
+        type: 'click',
+        selector,
+        ...(typeof value.all === 'boolean' ? { all: value.all } : {}),
+      };
+    }
+    case 'write':
+      return typeof value.text === 'string' ? { type: 'write', text: value.text } : undefined;
+    case 'press': {
+      const key = nonEmptyString(value.key);
+      return key ? { type: 'press', key } : undefined;
+    }
+    case 'scroll': {
+      if (value.direction !== undefined && !isOneOf(value.direction, SCROLL_DIRECTIONS)) {
+        return undefined;
+      }
+      const selector = nonEmptyString(value.selector);
+      return {
+        type: 'scroll',
+        ...(value.direction !== undefined ? { direction: value.direction } : {}),
+        ...(selector ? { selector } : {}),
+      };
+    }
+    case 'scrape':
+      return { type: 'scrape' };
+    case 'executeJavascript': {
+      const script = nonEmptyString(value.script);
+      return script ? { type: 'executeJavascript', script } : undefined;
+    }
+  }
+}
+
+/**
+ * Convert the action editor rows to v2 browser actions, dropping the rows
+ * that do not match the spec.
+ *
+ * @param value - The legacy action list.
+ * @returns The actions, or `undefined` when `value` is not a list.
+ */
+function toV2Actions(value: unknown): V2Action[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  return value.map(toV2Action).filter((action): action is V2Action => action !== undefined);
+}
+
+/** Webhook events of `POST /v2/crawl`. */
+const WEBHOOK_EVENTS = ['completed', 'page', 'failed', 'started'] as const satisfies ReadonlyArray<
+  NonNullable<V2CrawlWebhook['events']>[number]
+>;
+
+/**
+ * Convert the crawl form's webhook block to the v2 webhook object.
+ *
+ * @param value - The legacy webhook block.
+ * @returns The webhook, or `undefined` when it has no URL.
+ */
+function toV2Webhook(value: unknown): V2CrawlWebhook | undefined {
+  if (!isRecord(value) || typeof value.url !== 'string' || !value.url) {
+    return undefined;
+  }
+  const headers = toStringRecord(value.headers);
+  const events = Array.isArray(value.events)
+    ? value.events.filter((event) => isOneOf(event, WEBHOOK_EVENTS))
+    : undefined;
+  return {
+    url: value.url,
+    ...(headers ? { headers } : {}),
+    ...(isRecord(value.metadata) ? { metadata: value.metadata } : {}),
+    ...(events && events.length > 0 ? { events } : {}),
+  };
+}
+
+/** Search sources the adapter accepts, checked against the v2 spec. */
+const SEARCH_SOURCES = ['web', 'images', 'news'] as const satisfies ReadonlyArray<
+  Extract<V2SearchSource, string>
+>;
+
+/**
+ * Keep the search sources the v2 spec knows, in plain string or object form.
+ *
+ * @param value - The source list from the search form.
+ * @returns The sources, or `undefined` when `value` is not a list.
+ */
+function toV2SearchSources(value: unknown): V2SearchSource[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  return value.flatMap((entry): V2SearchSource[] => {
+    if (isOneOf(entry, SEARCH_SOURCES)) {
+      return [entry];
+    }
+    if (!isRecord(entry)) {
+      return [];
+    }
+    if (entry.type === 'web') {
+      return [
+        {
+          type: 'web',
+          ...(typeof entry.tbs === 'string' ? { tbs: entry.tbs } : {}),
+          ...(typeof entry.location === 'string' ? { location: entry.location } : {}),
+        },
+      ];
+    }
+    return entry.type === 'images' || entry.type === 'news' ? [{ type: entry.type }] : [];
+  });
+}
+
+/**
+ * Scrape option keys the adapter may send. `satisfies` checks each one against
+ * the v2 spec, so a spec refresh that drops a field fails the type check.
+ */
+export const SCRAPE_OPTION_KEYS = [
+  'formats',
+  'includeTags',
+  'excludeTags',
+  'onlyMainContent',
+  'onlyCleanContent',
+  'timeout',
+  'waitFor',
+  'mobile',
+  'actions',
+  'location',
+  'skipTlsVerification',
+  'removeBase64Images',
+  'blockAds',
+  'proxy',
+  'maxAge',
+  'minAge',
+  'storeInCache',
+  'lockdown',
+  'redactPII',
+  'headers',
+  'parsers',
+] as const satisfies ReadonlyArray<keyof V2ScrapeOptions>;
+
+/**
+ * `POST /v2/scrape` body keys the adapter may send: the scrape options plus
+ * the request-level fields.
+ */
+export const SCRAPE_REQUEST_KEYS = [
+  'url',
+  ...SCRAPE_OPTION_KEYS,
+  'zeroDataRetention',
+] as const satisfies ReadonlyArray<keyof V2ScrapeRequest>;
+
+/** `POST /v2/crawl` body keys the adapter may send, checked against the v2 spec. */
+export const CRAWL_REQUEST_KEYS = [
+  'url',
+  'excludePaths',
+  'includePaths',
+  'maxDiscoveryDepth',
+  'sitemap',
+  'ignoreQueryParameters',
+  'limit',
+  'allowExternalLinks',
+  'allowSubdomains',
+  'crawlEntireDomain',
+  'delay',
+  'maxConcurrency',
+  'webhook',
+  'scrapeOptions',
+] as const satisfies ReadonlyArray<keyof V2CrawlRequest>;
+
+/** `POST /v2/search` body keys the adapter may send, checked against the v2 spec. */
+export const SEARCH_REQUEST_KEYS = [
+  'query',
+  'sources',
+  'limit',
+  'tbs',
+  'location',
+  'timeout',
+  'scrapeOptions',
+] as const satisfies ReadonlyArray<keyof V2SearchRequest>;
+
+/**
+ * `POST /v2/search` body as built by the adapter, with the value types of the
+ * v2 spec; sources use the plain string form the spec's description allows.
+ */
+export type SearchRequestBody = Partial<
+  Omit<Pick<V2SearchRequest, (typeof SEARCH_REQUEST_KEYS)[number]>, 'sources' | 'scrapeOptions'>
+> & {
+  sources?: V2SearchSource[];
+  scrapeOptions?: ScrapeRequestOptions;
+};
+
+/**
+ * Scrape options as built by the adapter: the value types of the v2 spec, with
+ * two documented exceptions: format entries may use the plain string form the
+ * spec's description allows, and the proxy may be `stealth` (see `AdapterProxy`).
+ */
+export type ScrapeRequestOptions = Partial<
+  Omit<Pick<V2ScrapeRequest, (typeof SCRAPE_REQUEST_KEYS)[number]>, 'url' | 'formats' | 'proxy'>
+> & {
+  formats?: V2FormatEntry[];
+  proxy?: AdapterProxy;
+};
 
 /**
  * Convert the legacy scrape payload into v2 scrape options.
@@ -619,21 +1065,20 @@ function toV2Formats(
  */
 function toScrapeRequest(payload: Record<string, unknown>): {
   url: string;
-  options: Record<string, unknown>;
+  options: ScrapeRequestOptions;
 } {
   const url = typeof payload.url === 'string' ? payload.url : '';
   const formats = toV2Formats(payload.formats, payload);
-  const location =
-    typeof payload.location === 'object' && payload.location !== null
-      ? payload.location
-      : typeof payload.location === 'string' && payload.location
-        ? { country: payload.location }
-        : undefined;
+  const location = toV2Location(payload.location);
+  const includeTags = toStringList(payload.includeTags);
+  const excludeTags = toStringList(payload.excludeTags);
+  const actions = toV2Actions(payload.actions);
+  const headers = toStringRecord(payload.headers);
 
-  const options: Record<string, unknown> = {
+  const options: ScrapeRequestOptions = {
     ...(formats ? { formats } : {}),
-    ...(Array.isArray(payload.includeTags) ? { includeTags: payload.includeTags } : {}),
-    ...(Array.isArray(payload.excludeTags) ? { excludeTags: payload.excludeTags } : {}),
+    ...(includeTags ? { includeTags } : {}),
+    ...(excludeTags ? { excludeTags } : {}),
     ...(typeof payload.onlyMainContent === 'boolean'
       ? { onlyMainContent: payload.onlyMainContent }
       : {}),
@@ -643,7 +1088,7 @@ function toScrapeRequest(payload: Record<string, unknown>): {
     ...(typeof payload.timeout === 'number' ? { timeout: payload.timeout } : {}),
     ...(typeof payload.waitFor === 'number' ? { waitFor: payload.waitFor } : {}),
     ...(typeof payload.mobile === 'boolean' ? { mobile: payload.mobile } : {}),
-    ...(Array.isArray(payload.actions) ? { actions: payload.actions } : {}),
+    ...(actions ? { actions } : {}),
     ...(location ? { location } : {}),
     ...(typeof payload.skipTlsVerification === 'boolean'
       ? { skipTlsVerification: payload.skipTlsVerification }
@@ -652,7 +1097,7 @@ function toScrapeRequest(payload: Record<string, unknown>): {
       ? { removeBase64Images: payload.removeBase64Images }
       : {}),
     ...(typeof payload.blockAds === 'boolean' ? { blockAds: payload.blockAds } : {}),
-    ...(typeof payload.proxy === 'string' && payload.proxy ? { proxy: payload.proxy } : {}),
+    ...(isOneOf(payload.proxy, PROXY_MODES) ? { proxy: payload.proxy } : {}),
     ...(typeof payload.maxAge === 'number' ? { maxAge: payload.maxAge } : {}),
     ...(typeof payload.minAge === 'number' ? { minAge: payload.minAge } : {}),
     ...(typeof payload.storeInCache === 'boolean' ? { storeInCache: payload.storeInCache } : {}),
@@ -661,17 +1106,25 @@ function toScrapeRequest(payload: Record<string, unknown>): {
     ...(typeof payload.zeroDataRetention === 'boolean'
       ? { zeroDataRetention: payload.zeroDataRetention }
       : {}),
-    ...(typeof payload.headers === 'object' && payload.headers !== null
-      ? { headers: payload.headers }
-      : {}),
+    ...(headers ? { headers } : {}),
   };
 
-  if (payload.parsePDF === true) {
-    options.parsers = [{ type: 'pdf', mode: 'auto' }];
+  // v2 parses PDFs and images by default and turns off every parser missing
+  // from an explicit list, so only the opt-out is sent: an empty list returns
+  // PDFs as base64.
+  if (payload.parsePDF === false) {
+    options.parsers = [];
   }
 
   return { url, options };
 }
+
+/** Crawl options as built by the adapter, with the value types of the v2 spec. */
+export type CrawlRequestOptions = Partial<
+  Omit<Pick<V2CrawlRequest, (typeof CRAWL_REQUEST_KEYS)[number]>, 'url' | 'scrapeOptions'>
+> & {
+  scrapeOptions?: ScrapeRequestOptions;
+};
 
 /**
  * Convert the crawl payload from the old UI to the v2 crawl options.
@@ -681,17 +1134,17 @@ function toScrapeRequest(payload: Record<string, unknown>): {
  */
 function toCrawlRequest(payload: Record<string, unknown>): {
   url: string;
-  options: Record<string, unknown>;
+  options: CrawlRequestOptions;
 } {
   const url = typeof payload.url === 'string' ? payload.url : '';
-  const scrapeOptions =
-    typeof payload.scrapeOptions === 'object' && payload.scrapeOptions !== null
-      ? (payload.scrapeOptions as Record<string, unknown>)
-      : undefined;
+  const scrapeOptions = isRecord(payload.scrapeOptions) ? payload.scrapeOptions : undefined;
+  const excludePaths = toStringList(payload.excludePaths);
+  const includePaths = toStringList(payload.includePaths);
+  const webhook = toV2Webhook(payload.webhook);
 
-  const options: Record<string, unknown> = {
-    ...(Array.isArray(payload.excludePaths) ? { excludePaths: payload.excludePaths } : {}),
-    ...(Array.isArray(payload.includePaths) ? { includePaths: payload.includePaths } : {}),
+  const options: CrawlRequestOptions = {
+    ...(excludePaths ? { excludePaths } : {}),
+    ...(includePaths ? { includePaths } : {}),
     ...(typeof payload.maxDiscoveryDepth === 'number'
       ? { maxDiscoveryDepth: payload.maxDiscoveryDepth }
       : typeof payload.maxDepth === 'number'
@@ -712,13 +1165,14 @@ function toCrawlRequest(payload: Record<string, unknown>): {
     ...(typeof payload.allowSubdomains === 'boolean'
       ? { allowSubdomains: payload.allowSubdomains }
       : {}),
+    ...(typeof payload.crawlEntireDomain === 'boolean'
+      ? { crawlEntireDomain: payload.crawlEntireDomain }
+      : {}),
     ...(typeof payload.delay === 'number' ? { delay: payload.delay } : {}),
     ...(typeof payload.maxConcurrency === 'number'
       ? { maxConcurrency: payload.maxConcurrency }
       : {}),
-    ...(typeof payload.webhook === 'object' && payload.webhook !== null
-      ? { webhook: payload.webhook }
-      : {}),
+    ...(webhook ? { webhook } : {}),
   };
 
   if (scrapeOptions) {
@@ -736,42 +1190,151 @@ function toCrawlRequest(payload: Record<string, unknown>): {
 }
 
 /**
- * Poll the extract endpoint until the job is complete.
- *
- * @param http - The configured Axios client.
- * @param initialResponse - The first extract response.
- * @returns The final extract response.
+ * Raw `GET /v2/crawl/{id}` response.
  */
-async function waitForExtract(
+type RawCrawlStatus = Omit<V2CrawlStatus, 'data'> & RawJobPage;
+
+/**
+ * Raw `GET /v2/batch/scrape/{id}` response.
+ */
+type RawBatchStatus = Omit<V2BatchScrapeStatus, 'data'> & RawJobPage;
+
+/** Job statuses the UI knows how to display. */
+const JOB_STATUSES: ReadonlyArray<CrawlJob['status']> = [
+  'scraping',
+  'completed',
+  'failed',
+  'cancelled',
+];
+
+/**
+ * Narrow the free-form `status` string of the spec to a status the UI knows.
+ *
+ * The spec types the crawl and batch `status` as a plain string. An absent or
+ * unknown value is reported as still running, so the UI keeps polling instead
+ * of mistaking it for a terminal state.
+ *
+ * @param status - The raw status from the API.
+ * @returns A known job status.
+ */
+export function toJobStatus(status: string | undefined): CrawlJob['status'] {
+  return JOB_STATUSES.find((known) => known === status) ?? 'scraping';
+}
+
+function toCrawlStatus(raw: RawCrawlStatus, documents: Document[]): LegacyCrawlStatusResponse {
+  return {
+    status: toJobStatus(raw.status),
+    completed: raw.completed ?? 0,
+    total: raw.total ?? 0,
+    next: raw.next ?? null,
+    data: documents.map(toLegacyDocument),
+  };
+}
+
+function toBatchStatus(raw: RawBatchStatus, documents: Document[]): BatchScrapeStatusResponse {
+  return {
+    status: toJobStatus(raw.status),
+    completed: raw.completed ?? 0,
+    total: raw.total ?? 0,
+    creditsUsed: raw.creditsUsed ?? 0,
+    next: raw.next ?? null,
+    data: documents.map(toLegacyDocument),
+  };
+}
+
+/**
+ * Read the job ID and status URL from a crawl or batch scrape start response.
+ *
+ * @param raw - The start response.
+ * @returns The job ID and its status URL.
+ * @throws Error when the API answered without a job ID, which leaves nothing to poll.
+ */
+export function toJobStarted(raw: V2CrawlStarted | V2BatchScrapeStarted): {
+  id: string;
+  url: string;
+} {
+  if (!raw.id) {
+    throw new Error('The API did not return a job ID');
+  }
+  return { id: raw.id, url: raw.url ?? '' };
+}
+
+/**
+ * Upper bound on result pages fetched for one job, as a guard against a
+ * server that keeps answering with a `next` link.
+ */
+export const MAX_RESULT_PAGES = 1000;
+
+/**
+ * Turn a `next` link returned by the API into a path on the configured client.
+ *
+ * The request is always rebuilt from the job path the adapter already knows
+ * plus the query string of `next` (e.g. `?skip=10`), and sent through the
+ * authenticated client. The API key therefore only ever goes to the configured
+ * API URL, even when `next` names another host (a proxy-unaware self-hosted
+ * deployment, or a hostile response).
+ *
+ * @param next - The `next` URL from a status response.
+ * @param jobPath - The job's status path, e.g. `/v2/crawl/<id>`.
+ * @returns The relative path to request.
+ * @throws Error when `next` does not point at the same job.
+ */
+export function toNextPagePath(next: string, jobPath: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(next, 'http://relative.invalid');
+  } catch {
+    throw new Error(`Invalid pagination URL: ${next}`);
+  }
+  if (!parsed.pathname.replace(/\/+$/, '').endsWith(jobPath)) {
+    throw new Error(`Unexpected pagination URL: ${next}`);
+  }
+  return `${jobPath}${parsed.search}`;
+}
+
+/**
+ * A raw status page of a crawl or batch scrape job.
+ */
+interface RawJobPage {
+  next?: string | null;
+  data?: Document[];
+}
+
+/**
+ * Follow the `next` links of a job status response and gather every document.
+ *
+ * Paging stops when `next` is absent or a page brings no documents: a job
+ * that is still running, failed or was cancelled keeps returning `next`, so
+ * its absence alone cannot end the loop.
+ *
+ * @param http - The authenticated client bound to the configured API URL.
+ * @param jobPath - The job's status path, e.g. `/v2/crawl/<id>`.
+ * @param first - The first status page, already fetched.
+ * @returns Every document of the job, in page order.
+ */
+async function collectResultPages(
   http: AxiosInstance,
-  initialResponse: FirecrawlExtractResponse,
-): Promise<FirecrawlExtractResponse> {
-  // When the API answers synchronously the data is already present and there is
-  // no job to poll. Otherwise the async POST only returns { success, id } with
-  // no `status` field on v2, so a missing status still means "keep polling".
-  if (!initialResponse.id || initialResponse.data !== undefined) {
-    return initialResponse;
+  jobPath: string,
+  first: RawJobPage,
+): Promise<Document[]> {
+  const documents = [...(first.data ?? [])];
+  let next = first.next ?? null;
+  let lastCount = first.data?.length ?? 0;
+  let pages = 1;
+
+  while (next && lastCount > 0) {
+    if (pages >= MAX_RESULT_PAGES) {
+      throw new Error(`Stopped after ${MAX_RESULT_PAGES} result pages`);
+    }
+    const response = await http.get<RawJobPage>(toNextPagePath(next, jobPath));
+    const data = response.data.data ?? [];
+    documents.push(...data);
+    lastCount = data.length;
+    next = response.data.next ?? null;
+    pages += 1;
   }
 
-  // Terminal job states: stop polling as soon as one of these is reached.
-  const terminalStatuses = new Set(['completed', 'failed', 'cancelled']);
-  // Bound the loop (~2 minutes at 1s interval) so a job that never settles
-  // cannot hang the UI indefinitely.
-  const maxAttempts = 120;
-
-  let response = initialResponse;
-  let attempts = 0;
-
-  while (!terminalStatuses.has(response.status ?? '') && attempts < maxAttempts) {
-    await sleep(1000);
-    const pollResponse = await http.get<FirecrawlExtractResponse>(
-      `/v2/extract/${initialResponse.id}`,
-    );
-    response = pollResponse.data;
-    attempts += 1;
-  }
-
-  return response;
+  return documents;
 }
 
 /**
@@ -789,48 +1352,31 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
     billing: {
       async getCreditUsage() {
         try {
-          const response = await http.get<{
-            success?: boolean;
-            data?: {
-              remaining_credits?: number;
-              plan_credits?: number;
-              billing_period_start?: string | null;
-              billing_period_end?: string | null;
-            };
-          }>('/v2/team/credit-usage');
+          const response = await http.get<V2CreditUsageResponse>('/v2/team/credit-usage');
 
-          const data = response.data.data ?? {};
-
-          return {
-            data: {
-              remainingCredits:
-                typeof data.remaining_credits === 'number' ? data.remaining_credits : null,
-              planCredits: typeof data.plan_credits === 'number' ? data.plan_credits : null,
-              billingPeriodStart: data.billing_period_start ?? null,
-              billingPeriodEnd: data.billing_period_end ?? null,
-            },
-          };
+          return { data: toCreditUsage(response.data.data) };
         } catch (error) {
           throw formatApiError(error, 'Failed to fetch credit usage');
         }
       },
       async getTokenUsage() {
         try {
-          const response = await http.get<{
-            success?: boolean;
-            data?: { remaining_tokens?: number };
-          }>('/v2/team/token-usage');
+          const response = await http.get<V2TokenUsageResponse>('/v2/team/token-usage');
 
-          const data = response.data.data ?? {};
-
-          return {
-            data: {
-              remainingTokens:
-                typeof data.remaining_tokens === 'number' ? data.remaining_tokens : null,
-            },
-          };
+          return { data: toTokenUsage(response.data.data) };
         } catch (error) {
           throw formatApiError(error, 'Failed to fetch token usage');
+        }
+      },
+    },
+    team: {
+      async getQueueStatus() {
+        try {
+          const response = await http.get<QueueStatus>('/v2/team/queue-status');
+
+          return { data: response.data };
+        } catch (error) {
+          throw formatApiError(error, 'Failed to fetch queue status');
         }
       },
     },
@@ -838,15 +1384,15 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
       async scrapeAndExtractFromUrl(payload) {
         try {
           const { url, options } = toScrapeRequest(payload);
-          const response = await http.post<{ success: boolean; data: Document }>('/v2/scrape', {
+          const response = await http.post<{ success?: boolean; data?: Document }>('/v2/scrape', {
             url,
             ...options,
           });
 
           return {
             data: {
-              success: response.data.success,
-              data: toLegacyDocument(response.data.data),
+              success: response.data.success ?? false,
+              data: toLegacyDocument(response.data.data ?? {}),
             },
           };
         } catch (error) {
@@ -858,46 +1404,32 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
       async crawlUrls(payload) {
         try {
           const { url, options } = toCrawlRequest(payload);
-          const response = await http.post<{ success: boolean; id: string; url: string }>(
-            '/v2/crawl',
-            {
-              url,
-              ...options,
-            },
-          );
+          const response = await http.post<V2CrawlStarted>('/v2/crawl', {
+            url,
+            ...options,
+          });
 
-          return {
-            data: {
-              id: response.data.id,
-              url: response.data.url,
-            },
-          };
+          return { data: toJobStarted(response.data) };
         } catch (error) {
           throw formatApiError(error, 'Crawl request failed');
         }
       },
       async getCrawlStatus(id) {
         try {
-          const response = await http.get<{
-            success: boolean;
-            status: CrawlJob['status'];
-            completed?: number;
-            total?: number;
-            next?: string | null;
-            data?: Document[];
-          }>(`/v2/crawl/${id}`);
-
-          return {
-            data: {
-              status: response.data.status,
-              completed: response.data.completed ?? 0,
-              total: response.data.total ?? 0,
-              next: response.data.next ?? null,
-              data: (response.data.data ?? []).map(toLegacyDocument),
-            },
-          };
+          const response = await http.get<RawCrawlStatus>(`/v2/crawl/${id}`);
+          return { data: toCrawlStatus(response.data, response.data.data ?? []) };
         } catch (error) {
           throw formatApiError(error, 'Failed to fetch crawl status');
+        }
+      },
+      async getCrawlResults(id) {
+        try {
+          const jobPath = `/v2/crawl/${id}`;
+          const response = await http.get<RawCrawlStatus>(jobPath);
+          const documents = await collectResultPages(http, jobPath, response.data);
+          return { data: { ...toCrawlStatus(response.data, documents), next: null } };
+        } catch (error) {
+          throw formatApiError(error, 'Failed to fetch crawl results');
         }
       },
       async cancelCrawl(id) {
@@ -915,10 +1447,7 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
       },
       async getCrawlErrors(id) {
         try {
-          const response = await http.get<{
-            errors?: CrawlError[];
-            robotsBlocked?: string[];
-          }>(`/v2/crawl/${id}/errors`);
+          const response = await http.get<V2CrawlErrors>(`/v2/crawl/${id}/errors`);
 
           return {
             data: {
@@ -952,50 +1481,35 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
             : [];
           // Reuse the single-scrape option mapping to keep batch options in sync.
           const { options } = toScrapeRequest({ url: '', ...payload });
-          const response = await http.post<{ success: boolean; id: string; url: string }>(
-            '/v2/batch/scrape',
-            {
-              urls,
-              ...options,
-              ...(typeof payload.webhook === 'object' && payload.webhook !== null
-                ? { webhook: payload.webhook }
-                : {}),
-            },
-          );
+          const response = await http.post<V2BatchScrapeStarted>('/v2/batch/scrape', {
+            urls,
+            ...options,
+            ...(typeof payload.webhook === 'object' && payload.webhook !== null
+              ? { webhook: payload.webhook }
+              : {}),
+          });
 
-          return {
-            data: {
-              id: response.data.id,
-              url: response.data.url,
-            },
-          };
+          return { data: toJobStarted(response.data) };
         } catch (error) {
           throw formatApiError(error, 'Batch scrape request failed');
         }
       },
       async getBatchScrapeStatus(id) {
         try {
-          const response = await http.get<{
-            status?: CrawlJob['status'];
-            completed?: number;
-            total?: number;
-            creditsUsed?: number;
-            next?: string | null;
-            data?: Document[];
-          }>(`/v2/batch/scrape/${id}`);
-
-          return {
-            data: {
-              status: response.data.status ?? 'scraping',
-              completed: response.data.completed ?? 0,
-              total: response.data.total ?? 0,
-              creditsUsed: response.data.creditsUsed ?? 0,
-              next: response.data.next ?? null,
-              data: (response.data.data ?? []).map(toLegacyDocument),
-            },
-          };
+          const response = await http.get<RawBatchStatus>(`/v2/batch/scrape/${id}`);
+          return { data: toBatchStatus(response.data, response.data.data ?? []) };
         } catch (error) {
           throw formatApiError(error, 'Failed to fetch batch scrape status');
+        }
+      },
+      async getBatchScrapeResults(id) {
+        try {
+          const jobPath = `/v2/batch/scrape/${id}`;
+          const response = await http.get<RawBatchStatus>(jobPath);
+          const documents = await collectResultPages(http, jobPath, response.data);
+          return { data: { ...toBatchStatus(response.data, documents), next: null } };
+        } catch (error) {
+          throw formatApiError(error, 'Failed to fetch batch scrape results');
         }
       },
       async cancelBatchScrape(id) {
@@ -1013,10 +1527,7 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
       },
       async getBatchScrapeErrors(id) {
         try {
-          const response = await http.get<{
-            errors?: CrawlError[];
-            robotsBlocked?: string[];
-          }>(`/v2/batch/scrape/${id}/errors`);
+          const response = await http.get<V2CrawlErrors>(`/v2/batch/scrape/${id}/errors`);
 
           return {
             data: {
@@ -1026,31 +1537,6 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
           };
         } catch (error) {
           throw formatApiError(error, 'Failed to fetch batch scrape errors');
-        }
-      },
-    },
-    extraction: {
-      async extractData(payload) {
-        try {
-          const response = await http.post<FirecrawlExtractResponse>('/v2/extract', payload);
-          const finalResponse = await waitForExtract(http, response.data);
-
-          return {
-            data: finalResponse,
-          };
-        } catch (error) {
-          throw formatApiError(error, 'Extract request failed');
-        }
-      },
-      async getExtractStatus(id) {
-        try {
-          const response = await http.get<FirecrawlExtractResponse>(`/v2/extract/${id}`);
-
-          return {
-            data: response.data,
-          };
-        } catch (error) {
-          throw formatApiError(error, 'Failed to fetch extract status');
         }
       },
     },
@@ -1176,11 +1662,7 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
     mapping: {
       async mapUrls(payload) {
         try {
-          const response = await http.post<{
-            success: boolean;
-            links?: Array<string | { url: string }>;
-            warning?: string;
-          }>('/v2/map', {
+          const mapRequest: V2MapRequest = {
             url: String(payload.url ?? ''),
             ...(typeof payload.search === 'string' && payload.search
               ? { search: payload.search }
@@ -1202,16 +1684,13 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
               : {}),
             ...(typeof payload.limit === 'number' ? { limit: payload.limit } : {}),
             ...(typeof payload.timeout === 'number' ? { timeout: payload.timeout } : {}),
-          });
-
-          return {
-            data: {
-              links: (response.data.links ?? []).map((entry) =>
-                typeof entry === 'string' ? entry : entry.url,
-              ),
-              warning: response.data.warning,
-            },
           };
+          // Older servers answered with plain URL strings instead of link objects.
+          const response = await http.post<{
+            links?: Array<string | NonNullable<V2MapResponse['links']>[number]>;
+          }>('/v2/map', mapRequest);
+
+          return { data: { links: normalizeMapLinks(response.data.links) } };
         } catch (error) {
           throw formatApiError(error, 'Map request failed');
         }
@@ -1220,9 +1699,10 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
     search: {
       async search(payload) {
         try {
-          const searchPayload: Record<string, unknown> = {
+          const sources = toV2SearchSources(payload.sources);
+          const searchPayload: SearchRequestBody = {
             query: String(payload.query ?? ''),
-            ...(Array.isArray(payload.sources) ? { sources: payload.sources } : {}),
+            ...(sources ? { sources } : {}),
             ...(typeof payload.limit === 'number' ? { limit: payload.limit } : {}),
             ...(typeof payload.tbs === 'string' && payload.tbs ? { tbs: payload.tbs } : {}),
             ...(typeof payload.location === 'string' && payload.location
@@ -1231,10 +1711,10 @@ export function createFirecrawlApiClients(apiKey: string, baseUrl: string): Fire
             ...(typeof payload.timeout === 'number' ? { timeout: payload.timeout } : {}),
           };
 
-          if (typeof payload.scrapeOptions === 'object' && payload.scrapeOptions !== null) {
+          if (isRecord(payload.scrapeOptions)) {
             searchPayload.scrapeOptions = toScrapeRequest({
               url: 'https://example.com',
-              ...(payload.scrapeOptions as Record<string, unknown>),
+              ...payload.scrapeOptions,
             }).options;
           }
 

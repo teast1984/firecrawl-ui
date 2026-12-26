@@ -4,6 +4,7 @@
     <p class="intro">
       Run an AI-powered deep research job that crawls the web and synthesises a final analysis.
     </p>
+    <DeprecationNotice path="/research" />
 
     <form class="research-form" @submit.prevent="handleSubmit">
       <div class="form-group">
@@ -19,64 +20,58 @@
       </div>
 
       <!-- Advanced options collapsible block -->
-      <div class="advanced-toggle">
-        <button type="button" class="toggle-button" @click="showAdvanced = !showAdvanced">
-          {{ showAdvanced ? 'Hide' : 'Show' }} Advanced Options
-        </button>
-      </div>
+      <OptionsDisclosure v-model:collapsed="advancedCollapsed" title="Advanced Options">
+        <div class="advanced-options">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="maxDepth">Max Depth (1–12):</label>
+              <input id="maxDepth" v-model.number="maxDepth" type="number" min="1" max="12" />
+              <small>How many research hops to perform.</small>
+            </div>
 
-      <div v-if="showAdvanced" class="advanced-options">
-        <div class="form-row">
-          <div class="form-group">
-            <label for="maxDepth">Max Depth (1–12):</label>
-            <input id="maxDepth" v-model.number="maxDepth" type="number" min="1" max="12" />
-            <small>How many research hops to perform.</small>
+            <div class="form-group">
+              <label for="timeLimit">Time Limit (seconds, 30–600):</label>
+              <input id="timeLimit" v-model.number="timeLimit" type="number" min="30" max="600" />
+              <small>Maximum wall-clock time for the job.</small>
+            </div>
+
+            <div class="form-group">
+              <label for="maxUrls">Max URLs (1–1000):</label>
+              <input id="maxUrls" v-model.number="maxUrls" type="number" min="1" max="1000" />
+              <small>Cap on total URLs visited.</small>
+            </div>
           </div>
 
           <div class="form-group">
-            <label for="timeLimit">Time Limit (seconds, 30–600):</label>
-            <input id="timeLimit" v-model.number="timeLimit" type="number" min="30" max="600" />
-            <small>Maximum wall-clock time for the job.</small>
+            <label for="analysisPrompt">Analysis Prompt (optional):</label>
+            <textarea
+              id="analysisPrompt"
+              v-model="analysisPrompt"
+              rows="3"
+              placeholder="Focus the final analysis on practical applications."
+            ></textarea>
+            <small>Guide the synthesis step with a custom prompt.</small>
           </div>
 
           <div class="form-group">
-            <label for="maxUrls">Max URLs (1–1000):</label>
-            <input id="maxUrls" v-model.number="maxUrls" type="number" min="1" max="1000" />
-            <small>Cap on total URLs visited.</small>
+            <label for="systemPrompt">System Prompt (optional):</label>
+            <textarea
+              id="systemPrompt"
+              v-model="systemPrompt"
+              rows="3"
+              placeholder="You are an expert researcher. Be concise and cite sources."
+            ></textarea>
+            <small>Override the default system prompt used during research.</small>
           </div>
-        </div>
 
-        <div class="form-group">
-          <label for="analysisPrompt">Analysis Prompt (optional):</label>
-          <textarea
-            id="analysisPrompt"
-            v-model="analysisPrompt"
-            rows="3"
-            placeholder="Focus the final analysis on practical applications."
-          ></textarea>
-          <small>Guide the synthesis step with a custom prompt.</small>
+          <ChipMultiSelect
+            v-model="selectedFormats"
+            legend="Output Formats"
+            :options="RESEARCH_FORMAT_OPTIONS"
+            hint="Select one or more output formats."
+          />
         </div>
-
-        <div class="form-group">
-          <label for="systemPrompt">System Prompt (optional):</label>
-          <textarea
-            id="systemPrompt"
-            v-model="systemPrompt"
-            rows="3"
-            placeholder="You are an expert researcher. Be concise and cite sources."
-          ></textarea>
-          <small>Override the default system prompt used during research.</small>
-        </div>
-
-        <div class="form-group">
-          <label for="formats">Output Formats:</label>
-          <select id="formats" v-model="selectedFormats" multiple>
-            <option value="markdown">Markdown</option>
-            <option value="json">JSON</option>
-          </select>
-          <small>Select one or more output formats.</small>
-        </div>
-      </div>
+      </OptionsDisclosure>
 
       <button type="submit" class="primary-button" :disabled="loading">
         {{ loading ? 'Starting…' : 'Start Deep Research' }}
@@ -125,6 +120,16 @@
         {{ researchError ?? 'The research job encountered an unexpected error.' }}
       </div>
     </div>
+
+    <!-- Cancelled on the server side -->
+    <div v-if="jobStatus === 'cancelled'" class="status-section">
+      <h3>Research Cancelled</h3>
+    </div>
+
+    <!-- Status request failed: the job itself may still be running -->
+    <p v-if="jobStatus === 'unavailable' && jobId" class="api-version-notice">
+      Status unavailable for job {{ jobId }}; it may still be running on the server.
+    </p>
 
     <!-- Completed state: sources + final analysis -->
     <div v-if="jobStatus === 'completed'" class="results">
@@ -186,10 +191,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject, onUnmounted } from 'vue';
+import { ref, computed, onUnmounted } from 'vue';
+import { useApi } from '@/plugins/api';
+import { useJobPoller } from '@/composables/useJobPoller';
+import { describeRequestError } from '@/utils/errors';
+import { createLatestGuard, type IsCurrent } from '@/utils/latestGuard';
+import { isTerminalStatus } from '@/utils/polling';
+import DeprecationNotice from '@/components/DeprecationNotice.vue';
+import OptionsDisclosure from '@/components/OptionsDisclosure.vue';
+import ChipMultiSelect, { type ChipOption } from '@/components/ChipMultiSelect.vue';
 import type {
   FirecrawlApiVersion,
-  FirecrawlResearchApi,
   DeepResearchStatus,
   ResearchActivity,
   ResearchSource,
@@ -205,19 +217,15 @@ import type {
 
 /**
  * Injects the API instance provided by the API plugin.
- * @type {{ research?: FirecrawlResearchApi } | undefined}
  */
-const api = inject('api') as { research?: FirecrawlResearchApi } | undefined;
-if (!api?.research) {
-  throw new Error('Research API is not available. Ensure the API plugin is correctly configured.');
-}
+const api = useApi();
 
 // --- Form state ---
 
 /** The main research question entered by the user. */
 const query = ref('');
-/** Whether the advanced options block is expanded. */
-const showAdvanced = ref(false);
+/** Whether the advanced options block is folded. */
+const advancedCollapsed = ref(true);
 /** Maximum research depth (1–12). */
 const maxDepth = ref(7);
 /** Time limit in seconds (30–600). */
@@ -228,6 +236,11 @@ const maxUrls = ref(20);
 const analysisPrompt = ref('');
 /** Optional custom system prompt. */
 const systemPrompt = ref('');
+/** Output formats offered for a research job. */
+const RESEARCH_FORMAT_OPTIONS: readonly ChipOption[] = [
+  { value: 'markdown', label: 'Markdown' },
+  { value: 'json', label: 'JSON' },
+];
 /** Selected output formats. */
 const selectedFormats = ref<string[]>(['markdown']);
 
@@ -240,8 +253,11 @@ const error = ref('');
 
 /** Identifier of the running research job, or null when idle. */
 const jobId = ref<string | null>(null);
-/** Current job lifecycle status. */
-const jobStatus = ref<DeepResearchStatus['status'] | null>(null);
+/**
+ * Current job lifecycle status. `unavailable` means the status could not be
+ * fetched; the job may still be running.
+ */
+const jobStatus = ref<DeepResearchStatus['status'] | 'unavailable' | null>(null);
 /** Current crawl depth reported by the server. */
 const currentDepth = ref(0);
 /** Max depth as reported by the server status response. */
@@ -263,8 +279,10 @@ const apiVersion = ref<FirecrawlApiVersion | null>(null);
 /** Deprecation notices returned by the API for this job. */
 const apiWarnings = ref<string[]>([]);
 
-/** Polling interval handle. */
-let intervalId: ReturnType<typeof setInterval> | null = null;
+/** Status poll loop; stops on its own when the view is destroyed. */
+const poller = useJobPoller();
+// Answers that arrive for a job the user has replaced are dropped.
+const jobGuard = createLatestGuard();
 
 // --- Computed ---
 
@@ -274,16 +292,6 @@ let intervalId: ReturnType<typeof setInterval> | null = null;
 const activitiesNewestFirst = computed<ResearchActivity[]>(() => [...activities.value].reverse());
 
 // --- Helpers ---
-
-/**
- * Stop the status polling loop, if any is active.
- */
-function stopPolling(): void {
-  if (intervalId) {
-    clearInterval(intervalId);
-    intervalId = null;
-  }
-}
 
 /**
  * Apply a server status response snapshot to the reactive state.
@@ -311,26 +319,30 @@ function applyStatus(data: DeepResearchStatus): void {
 }
 
 /**
- * Poll the deep research status endpoint until the job completes or fails.
+ * Poll the deep research status endpoint until the job settles.
+ *
+ * One request at a time; `completed`, `failed` and `cancelled` all end the
+ * loop. A failed status request leaves the job `unavailable` rather than
+ * `failed`, since the job itself may still be running server-side.
  *
  * @param id - The research job identifier.
+ * @param isCurrent - Token of the submit that started this job.
  */
-function pollStatus(id: string): void {
-  stopPolling();
-  intervalId = setInterval(async () => {
-    try {
-      const response = await api.research!.getDeepResearchStatus(id);
-      applyStatus(response.data);
-
-      if (response.data.status === 'completed' || response.data.status === 'failed') {
-        stopPolling();
+function pollStatus(id: string, isCurrent: IsCurrent): void {
+  poller.start({
+    request: async () => (await api.research.getDeepResearchStatus(id)).data,
+    isSettled: (data) => isTerminalStatus(data.status),
+    onUpdate: applyStatus,
+    onError: (err: unknown) => {
+      if (!isCurrent()) {
+        return;
       }
-    } catch (err: unknown) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch research status.';
-      jobStatus.value = 'failed';
-      stopPolling();
-    }
-  }, 3000);
+      error.value = `Failed to fetch research status: ${describeRequestError(err)}`;
+      jobStatus.value = 'unavailable';
+    },
+    intervalMs: 3000,
+    jobId: id,
+  });
 }
 
 /**
@@ -424,6 +436,9 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  // Any answer still pending for the previous job is now stale.
+  const isCurrent = jobGuard.begin();
+  poller.stop();
   loading.value = true;
   error.value = '';
   jobId.value = null;
@@ -445,20 +460,29 @@ async function handleSubmit(): Promise<void> {
   };
 
   try {
-    const response = await api.research!.startDeepResearch(payload);
+    const response = await api.research.startDeepResearch(payload);
+    if (!isCurrent()) {
+      return;
+    }
     jobId.value = response.data.id;
     apiVersion.value = response.data.apiVersion;
     jobStatus.value = 'processing';
-    pollStatus(response.data.id);
+    pollStatus(response.data.id, isCurrent);
   } catch (err: unknown) {
-    error.value = err instanceof Error ? err.message : 'Failed to start deep research.';
+    if (isCurrent()) {
+      error.value = err instanceof Error ? err.message : 'Failed to start deep research.';
+    }
   } finally {
-    loading.value = false;
+    if (isCurrent()) {
+      loading.value = false;
+    }
   }
 }
 
-// Clean up the polling loop when the component is destroyed.
-onUnmounted(stopPolling);
+// Ignore pending answers once the component is destroyed; the poller stops itself.
+onUnmounted(() => {
+  jobGuard.invalidate();
+});
 </script>
 
 <style scoped>
@@ -480,6 +504,8 @@ onUnmounted(stopPolling);
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  /* The flex gap already spaces the options group. */
+  --disclosure-gap: 0;
 }
 
 .form-group {
@@ -521,32 +547,10 @@ input[type='number'] {
   margin-top: 3px;
 }
 
-.advanced-toggle {
-  margin-top: -0.25rem;
-}
-
-.toggle-button {
-  background: none;
-  border: none;
-  color: #007acc;
-  cursor: pointer;
-  font-size: 0.9rem;
-  padding: 0;
-  text-decoration: underline;
-}
-
-.toggle-button:hover {
-  color: #005fa3;
-}
-
 .advanced-options {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding: 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background-color: var(--color-background-soft);
 }
 
 .primary-button {
